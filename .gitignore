@@ -1,0 +1,27 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+.cursor/mcp.json
+
+# Local-only docs / notes (not part of the public submission)
+DEMO.md
+
+# Logs, OS, editor cruft
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

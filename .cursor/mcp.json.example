@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "cockroachdb-cloud": {
+      "url": "https://cockroachlabs.cloud/mcp",
+      "headers": {
+        "mcp-cluster-id": "<YOUR_CLUSTER_ID>",
+        "Authorization": "Bearer <YOUR_SERVICE_ACCOUNT_API_KEY>"
+      }
+    }
+  }
+}
