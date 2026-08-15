@@ -3,10 +3,12 @@
 Runs locally with uvicorn and on AWS Lambda via Mangum (see handler at bottom).
 Endpoints back the dashboard: case feed, triage, time-travel replay, and live recall.
 """
+import logging
 import os
+import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,10 +17,24 @@ from pydantic import BaseModel, Field
 from . import agent, cases, config, db
 from . import memory as mem
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logger = logging.getLogger("fraud-blackbox")
+
 app = FastAPI(title="Fraud Triage Black Box",
               description="Agentic fraud/AML triage with an append-only memory ledger on CockroachDB.")
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    started = time.perf_counter()
+    response = await call_next(request)
+    dur_ms = (time.perf_counter() - started) * 1000
+    if request.url.path.startswith("/api/"):
+        logger.info("%s %s -> %s %.0fms", request.method, request.url.path,
+                    response.status_code, dur_ms)
+    return response
 
 _here = Path(__file__).resolve()
 _env_web = os.getenv("WEB_DIR")
@@ -113,6 +129,27 @@ def patterns():
         ).fetchall()
     return [{"pattern_id": str(r[0]), "label": r[1], "description": r[2], "severity": r[3]}
             for r in rows]
+
+
+@app.get("/api/decisions")
+def decisions(limit: int = 50):
+    """Immutable decision ledger, each linked to the top typology it recalled."""
+    with db.connect() as conn:
+        labels = {str(r[0]): r[1] for r in
+                  conn.execute("SELECT pattern_id, label FROM known_patterns").fetchall()}
+        rows = conn.execute(
+            "SELECT d.decision_id, d.case_id, c.description, c.amount, d.action, d.confidence, "
+            "       d.recalled_ids, d.snapshot_hlc, d.decided_at "
+            "FROM decisions d JOIN cases c ON c.case_id = d.case_id "
+            "ORDER BY d.decided_at DESC LIMIT %s", (limit,)).fetchall()
+    out = []
+    for r in rows:
+        top = next((labels[i] for i in (r[6] or []) if i in labels), None)
+        out.append({"decision_id": str(r[0]), "case_id": str(r[1]), "description": r[2],
+                    "amount": float(r[3]) if r[3] is not None else None,
+                    "action": r[4], "confidence": r[5], "top_typology": top,
+                    "snapshot_hlc": str(r[7]), "decided_at": r[8].isoformat()})
+    return out
 
 
 @app.post("/api/recall")

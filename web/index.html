@@ -208,6 +208,7 @@ let selected = null, lastHlc = null, currentCase = null, statsCache = null, last
 async function j(url, opts){ const r = await fetch(API+url, opts); if(!r.ok) throw new Error((await r.json()).detail||r.status); return r.json(); }
 const money = a => a!=null ? '$'+Number(a).toLocaleString() : '';
 const badge = a => a ? `<span class="badge b-${a}">${a}</span>` : `<span class="badge b-open">open</span>`;
+const shortTime = s => { try { return new Date(s).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}); } catch(e){ return s; } };
 function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2600); }
 const ICON = {
   overview:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
@@ -394,8 +395,7 @@ async function compareRecall(){
 
 /* ================= AUDIT ================= */
 async function renderAudit(root){
-  const cs = await j('/api/cases?limit=50');
-  const decided = cs.filter(c=>c.status==='decided');
+  const decs = await j('/api/decisions?limit=50');
   root.innerHTML = `
     <div class="grid2" style="align-items:start">
       <div class="card">
@@ -411,10 +411,12 @@ async function renderAudit(root){
       </div>
       <div class="card">
         <h3>Decision ledger</h3>
-        <div class="note" style="margin-bottom:10px">Every decision, immutable, with the snapshot it can be replayed against. Click to inspect in the console.</div>
-        <table><thead><tr><th>Alert</th><th>Action</th><th>Amount</th></tr></thead><tbody>
-        ${decided.map(c=>`<tr class="click" onclick="openFromOverview('${c.case_id}')">
-          <td>${c.description.slice(0,58)}${c.description.length>58?'…':''}</td><td>${badge(c.action)}</td><td>${money(c.amount)}</td></tr>`).join('')}
+        <div class="note" style="margin-bottom:10px">Every decision, immutable, linked to the typology it recalled and the snapshot it replays against. Click to inspect in the console.</div>
+        <table><thead><tr><th>Alert</th><th>Action</th><th>Conf</th><th>Top typology</th><th>When</th></tr></thead><tbody>
+        ${decs.map(d=>`<tr class="click" onclick="openFromOverview('${d.case_id}')">
+          <td>${d.description.slice(0,42)}${d.description.length>42?'…':''}</td>
+          <td>${badge(d.action)}</td><td>${d.confidence!=null?d.confidence:''}</td>
+          <td class="note">${d.top_typology||'—'}</td><td class="note">${shortTime(d.decided_at)}</td></tr>`).join('')}
         </tbody></table>
       </div>
     </div>
