@@ -17,6 +17,7 @@ wheels/
 
 # Local-only docs / notes (not part of the public submission)
 DEMO.md
+PROGRESS.md
 
 # Logs, OS, editor cruft
 *.log

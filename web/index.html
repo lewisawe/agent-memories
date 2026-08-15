@@ -3,260 +3,509 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Fraud Triage Black Box · CockroachDB memory ledger</title>
+<title>Ledger · Fraud Triage Black Box</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg:#0b0e14; --panel:#141922; --panel2:#1b2230; --line:#252d3b;
-    --ink:#e6edf3; --dim:#8b98a9; --accent:#6ce0b4; --accent2:#5b8cff;
-    --flag:#f2b544; --escalate:#ff6b6b; --clear:#5ad19a; --mono:#aab6c6;
+    --canvas:#f5f5f5; --paper:#ffffff; --surface-alt:#fafafa;
+    --ink:#0a0a0a; --ink-soft:#171717; --mid:#737373; --hairline:#e5e5e5; --ember:#e7000b;
+    --shadow:0 0 0 1px rgba(23,23,23,.05), 0 1px 3px rgba(0,0,0,.1), 0 1px 2px -1px rgba(0,0,0,.1);
+    --font:'Geist',ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,sans-serif;
+    --mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;
-         background:var(--bg); color:var(--ink); font-size:14px; }
-  code,.hlc { font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace; }
-  header { padding:14px 22px; border-bottom:1px solid var(--line); display:flex;
-           align-items:center; gap:16px; background:linear-gradient(180deg,#10151d,#0b0e14); }
-  header h1 { font-size:16px; margin:0; letter-spacing:.2px; }
-  header .sub { color:var(--dim); font-size:12px; }
-  .roach { font-size:20px; }
-  .stats { margin-left:auto; display:flex; gap:18px; }
-  .stat { text-align:right; }
-  .stat b { font-size:18px; display:block; }
-  .stat span { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.5px; }
-  .wrap { display:grid; grid-template-columns:340px 1fr 360px; gap:0; height:calc(100vh - 59px); }
-  .col { overflow-y:auto; padding:16px; }
-  .col.left { border-right:1px solid var(--line); }
-  .col.right { border-left:1px solid var(--line); background:#0d1119; }
-  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.8px; color:var(--dim);
-       margin:0 0 12px; font-weight:600; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px;
-          padding:12px 14px; margin-bottom:10px; cursor:pointer; transition:.12s; }
-  .card:hover { border-color:#37425a; transform:translateY(-1px); }
-  .card.sel { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
-  .card .desc { font-size:13px; line-height:1.45; }
-  .card .meta { color:var(--dim); font-size:11px; margin-top:8px; display:flex; gap:10px; align-items:center; }
-  .badge { font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.5px;
-           padding:2px 8px; border-radius:20px; }
-  .b-flag{background:rgba(242,181,68,.15);color:var(--flag);}
-  .b-escalate{background:rgba(255,107,107,.15);color:var(--escalate);}
-  .b-clear{background:rgba(90,209,154,.15);color:var(--clear);}
-  .b-open{background:rgba(139,152,169,.15);color:var(--dim);}
-  .b-high{background:rgba(255,107,107,.12);color:var(--escalate);}
-  .b-medium{background:rgba(242,181,68,.12);color:var(--flag);}
-  .b-low{background:rgba(139,152,169,.12);color:var(--dim);}
-  button { font:inherit; border:1px solid var(--line); background:var(--panel2); color:var(--ink);
-           padding:8px 12px; border-radius:8px; cursor:pointer; transition:.12s; }
-  button:hover { border-color:var(--accent2); }
-  button.primary { background:var(--accent); color:#062018; border-color:var(--accent); font-weight:600; }
-  button:disabled { opacity:.5; cursor:not-allowed; }
-  textarea,input { width:100%; background:var(--panel2); border:1px solid var(--line); color:var(--ink);
-                   border-radius:8px; padding:9px; font:inherit; resize:vertical; }
+  html,body { height:100%; }
+  body { margin:0; font-family:var(--font); background:var(--canvas); color:var(--ink);
+         font-size:14px; line-height:1.43; -webkit-font-smoothing:antialiased;
+         font-feature-settings:"ss01" on,"cv11" on; }
+  code,.hlc { font-family:var(--mono); font-size:12px; background:var(--surface-alt);
+              border:1px solid var(--hairline); border-radius:6px; padding:1px 5px; color:var(--ink-soft); }
+
+  /* ---- app shell ---- */
+  .app { display:grid; grid-template-columns:248px 1fr; height:100vh; }
+  .nav { background:var(--surface-alt); border-right:1px solid var(--hairline);
+         padding:16px 12px; display:flex; flex-direction:column; gap:2px; }
+  .brand { display:flex; gap:10px; align-items:center; padding:6px 10px 18px; }
+  .brand .mark { width:22px; height:22px; border-radius:6px; background:var(--ember); flex:none; }
+  .brand .name { font-weight:600; letter-spacing:-.02em; }
+  .brand .tag { font-size:11px; color:var(--mid); }
+  .navitem { display:flex; gap:10px; align-items:center; padding:8px 10px; border-radius:10px;
+             color:var(--mid); cursor:pointer; font-weight:500; font-size:14px; user-select:none; }
+  .navitem:hover { background:var(--canvas); color:var(--ink); }
+  .navitem.active { background:var(--paper); color:var(--ink); box-shadow:var(--shadow); }
+  .navitem svg { width:18px; height:18px; stroke-width:1.75; flex:none; }
+  .navlabel { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--mid);
+              padding:14px 10px 6px; }
+  .spacer { flex:1; }
+  .navfoot a { display:flex; gap:8px; align-items:center; font-size:13px; color:var(--mid);
+               padding:7px 10px; text-decoration:none; border-radius:10px; }
+  .navfoot a:hover { background:var(--canvas); color:var(--ink); }
+
+  .main { display:flex; flex-direction:column; overflow:hidden; }
+  .topbar { height:64px; border-bottom:1px solid var(--hairline); background:var(--paper);
+            display:flex; align-items:center; gap:14px; padding:0 24px; flex:none; }
+  .topbar .title { font-size:18px; font-weight:600; letter-spacing:-.02em; }
+  .topbar .crumb { color:var(--mid); font-size:13px; }
+  .search { margin-left:auto; background:var(--canvas); border-radius:18px; padding:8px 12px;
+            color:var(--mid); font-size:13px; display:flex; gap:8px; align-items:center; min-width:230px; }
+  .kbd { margin-left:auto; border:1px solid var(--hairline); border-radius:6px; padding:0 6px;
+         font-size:11px; font-family:var(--mono); color:var(--mid); }
+  .content { overflow-y:auto; padding:24px 28px; flex:1; }
+  .content.split { display:grid; grid-template-columns:380px 1fr; gap:0; padding:0; }
+  .pane { overflow-y:auto; padding:20px; height:100%; }
+  .pane.list { border-right:1px solid var(--hairline); background:var(--surface-alt); }
+
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mid);
+       margin:0 0 12px; font-weight:500; }
+  h3 { font-size:16px; font-weight:600; letter-spacing:-.01em; margin:0 0 4px; }
+
+  .card { background:var(--paper); border:1px solid var(--hairline); border-radius:24px;
+          box-shadow:var(--shadow); padding:18px 20px; margin-bottom:14px; transition:.12s; }
+  .card.click { cursor:pointer; }
+  .card.click:hover { border-color:#d4d4d4; }
+  .card.sel { box-shadow:0 0 0 1px var(--ink); border-color:var(--ink); }
+  .card .desc { font-size:14px; line-height:1.45; }
+  .card .meta { color:var(--mid); font-size:12px; margin-top:10px; display:flex; gap:10px; align-items:center; }
+
+  .grid4 { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:20px; }
+  .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+  .grid2 { display:grid; grid-template-columns:repeat(2,1fr); gap:16px; }
+  .stat b { font-size:36px; font-weight:600; display:block; letter-spacing:-.025em; line-height:1.1; }
+  .stat span { color:var(--mid); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+
+  .badge { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em;
+           padding:2px 10px; border-radius:18px; display:inline-block; }
+  .b-escalate { background:var(--ink-soft); color:#fafafa; }
+  .b-flag { background:transparent; color:var(--ink); border:1px solid var(--hairline); }
+  .b-clear { background:var(--canvas); color:var(--ink-soft); }
+  .b-open { background:var(--surface-alt); color:var(--mid); border:1px solid var(--hairline); }
+  .b-high { background:var(--ink-soft); color:#fafafa; }
+  .b-medium { background:transparent; color:var(--ink); border:1px solid var(--hairline); }
+  .b-low { background:var(--canvas); color:var(--mid); }
+
+  button { font:inherit; font-weight:500; border:1px solid var(--hairline); background:transparent;
+           color:var(--ink); padding:8px 14px; border-radius:18px; cursor:pointer; transition:.12s; }
+  button:hover { background:var(--surface-alt); }
+  button.primary { background:var(--ink); color:#fafafa; border-color:var(--ink); }
+  button.primary:hover { background:var(--ink-soft); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+
+  textarea,input { width:100%; background:var(--canvas); border:1px solid transparent; color:var(--ink);
+                   border-radius:18px; padding:9px 12px; font:inherit; resize:vertical; }
+  textarea::placeholder,input::placeholder { color:var(--mid); }
+  textarea:focus,input:focus { outline:none; border-color:var(--hairline); background:var(--paper); }
+
   .row { display:flex; gap:8px; align-items:center; }
-  .empty { color:var(--dim); text-align:center; padding:40px 10px; font-size:13px; }
-  /* timeline */
-  .timeline { position:relative; margin-left:10px; padding-left:22px; border-left:2px solid var(--line); }
-  .tl { position:relative; margin-bottom:14px; }
-  .tl::before { content:""; position:absolute; left:-29px; top:2px; width:12px; height:12px;
-                border-radius:50%; background:var(--panel2); border:2px solid var(--accent2); }
-  .tl.observation::before{border-color:var(--accent2);}
-  .tl.recall::before{border-color:var(--accent);}
-  .tl.rationale::before{border-color:var(--flag);}
-  .tl.decision::before{border-color:var(--escalate);}
-  .tl .kind { font-size:10px; text-transform:uppercase; letter-spacing:.6px; color:var(--dim); }
-  .tl .content { font-size:13px; line-height:1.5; margin-top:3px; }
-  .tl .ts { font-size:10px; color:#5d6b7e; }
-  .kv { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--line); font-size:12px; }
-  .kv span:first-child { color:var(--dim); }
-  .pill { display:inline-block; padding:3px 9px; border-radius:6px; background:var(--panel2);
-          font-size:11px; margin:2px 3px 2px 0; }
-  .agree { color:var(--clear); font-weight:600; }
-  .note { font-size:11px; color:var(--dim); line-height:1.5; }
-  .banner { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:10px 12px;
-            font-size:12px; margin-bottom:12px; }
-  .win { color:var(--clear); font-weight:700; }
-  .lose { color:var(--dim); }
-  .dist { color:var(--mono); font-size:11px; }
+  .empty { color:var(--mid); text-align:center; padding:56px 16px; }
+
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--mid);
+       font-weight:500; padding:10px 12px; border-bottom:1px solid var(--hairline); }
+  td { padding:12px; border-bottom:1px solid var(--hairline); }
+  tr.click { cursor:pointer; }
+  tr.click:hover td { background:var(--surface-alt); }
+
+  .timeline { position:relative; margin-left:6px; padding-left:22px; border-left:1px solid var(--hairline); }
+  .tl { position:relative; margin-bottom:16px; }
+  .tl::before { content:""; position:absolute; left:-28px; top:2px; width:11px; height:11px;
+                border-radius:50%; background:var(--paper); border:1.5px solid var(--mid); }
+  .tl.decision::before { background:var(--ink); border-color:var(--ink); }
+  .tl .kind { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mid); font-weight:500; }
+  .tl .content { font-size:14px; line-height:1.5; margin-top:3px; }
+  .tl .ts { font-size:12px; color:var(--mid); margin-top:2px; font-family:var(--mono); }
+
+  .pill { display:inline-block; padding:3px 10px; border-radius:18px; background:var(--canvas);
+          border:1px solid var(--hairline); font-size:12px; margin:2px 4px 2px 0; }
+  .note { font-size:13px; color:var(--mid); line-height:1.55; }
+  .banner { background:var(--surface-alt); border:1px solid var(--hairline); border-radius:10px;
+            padding:12px 14px; font-size:13px; margin-bottom:12px; color:var(--ink-soft); }
+  .agree, .win { color:var(--ink); font-weight:600; }
+  .lose { color:var(--mid); }
+  .err { color:var(--ember); font-weight:500; }
+  .dist { color:var(--mid); font-size:12px; font-family:var(--mono); }
+  .nested { border-radius:10px !important; box-shadow:none !important; padding:10px 12px !important; margin-bottom:8px; }
   .flash { animation:fl 1s; }
-  @keyframes fl { from{background:rgba(108,224,180,.15);} to{background:transparent;} }
-  a { color:var(--accent2); }
+  @keyframes fl { from{background:var(--surface-alt);} to{background:transparent;} }
+
+  .search { cursor:pointer; }
+  .status { display:flex; align-items:center; gap:7px; font-size:12px; color:var(--mid);
+            background:var(--canvas); border-radius:18px; padding:6px 12px; white-space:nowrap; }
+  .status .dot { width:8px; height:8px; border-radius:50%; background:var(--ink); }
+  .status .dot.bad { background:var(--ember); }
+
+  .overlay { position:fixed; inset:0; background:rgba(10,10,10,.35); display:none;
+             align-items:flex-start; justify-content:center; z-index:60; }
+  .overlay.show { display:flex; }
+  .palette { margin-top:12vh; width:min(640px,92vw); background:var(--paper);
+             border:1px solid var(--hairline); border-radius:24px;
+             box-shadow:0 24px 64px rgba(0,0,0,.22); overflow:hidden; }
+  .palette input { border:none; border-bottom:1px solid var(--hairline); border-radius:0;
+                   background:var(--paper); padding:16px 18px; font-size:16px; }
+  .palette input:focus { border-color:var(--hairline); background:var(--paper); }
+  .presults { max-height:56vh; overflow-y:auto; padding:8px; }
+  .presult { padding:10px 12px; border-radius:12px; cursor:pointer; }
+  .presult:hover, .presult.active { background:var(--surface-alt); }
+  .presult .k { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--mid); }
+  .phint { padding:10px 14px; color:var(--mid); font-size:12px; border-top:1px solid var(--hairline);
+           display:flex; gap:14px; }
+  .skel { background:linear-gradient(90deg,var(--surface-alt),#eee,var(--surface-alt));
+          background-size:200% 100%; animation:sh 1.2s infinite; border-radius:16px; height:64px; margin:12px 0; }
+  @keyframes sh { from{background-position:200% 0} to{background-position:-200% 0} }
+
+  #toast { position:fixed; bottom:22px; right:22px; background:var(--ink); color:#fafafa;
+           padding:12px 16px; border-radius:14px; font-size:13px; box-shadow:var(--shadow);
+           opacity:0; transform:translateY(8px); transition:.2s; pointer-events:none; z-index:50; }
+  #toast.show { opacity:1; transform:none; }
 </style>
 </head>
 <body>
-<header>
-  <span class="roach">🪳</span>
-  <div>
-    <h1>Fraud Triage Black Box</h1>
-    <div class="sub">Every decision is replayable · append-only memory ledger on CockroachDB · Amazon Bedrock Nova</div>
-  </div>
-  <div class="stats" id="stats"></div>
-</header>
+<div class="app">
+  <aside class="nav">
+    <div class="brand">
+      <span class="mark"></span>
+      <div><div class="name">Ledger</div><div class="tag">fraud triage black box</div></div>
+    </div>
+    <div class="navlabel">Workspace</div>
+    <div class="navitem" data-view="overview" onclick="go('overview')"><span id="i-overview"></span><span>Overview</span></div>
+    <div class="navitem" data-view="console" onclick="go('console')"><span id="i-console"></span><span>Triage console</span></div>
+    <div class="navitem" data-view="audit" onclick="go('audit')"><span id="i-audit"></span><span>Audit &amp; replay</span></div>
+    <div class="navitem" data-view="typologies" onclick="go('typologies')"><span id="i-typologies"></span><span>Typologies</span></div>
+    <div class="spacer"></div>
+    <div class="navfoot">
+      <a href="https://cockroachlabs.cloud/mcp" target="_blank"><span id="i-link"></span>MCP audit endpoint</a>
+    </div>
+  </aside>
 
-<div class="wrap">
-  <!-- LEFT: case feed -->
-  <div class="col left">
-    <h2>Cases</h2>
-    <div style="margin-bottom:12px;">
-      <textarea id="newDesc" rows="3" placeholder="Describe an alert, e.g. 'Customer wired $9,500 to a new offshore account…'"></textarea>
-      <div class="row" style="margin-top:8px;">
-        <input id="newAmt" placeholder="amount" style="width:100px;" />
-        <button class="primary" style="flex:1;" onclick="createCase()">Create alert</button>
+  <div class="main">
+    <div class="topbar">
+      <div>
+        <div class="title" id="viewTitle">Overview</div>
+        <div class="crumb" id="viewCrumb">Ledger / Overview</div>
       </div>
+      <div class="status" id="status" title="cluster health"><span class="dot"></span> connecting…</div>
+      <div class="search" onclick="openPalette()">Search cases, decisions… <span class="kbd">⌘K</span></div>
+      <button class="primary" onclick="go('console')">New alert</button>
     </div>
-    <div id="cases"></div>
+    <div class="content" id="content"><div class="empty">Loading…</div></div>
   </div>
-
-  <!-- CENTER: replay / detail -->
-  <div class="col center" id="center">
-    <div class="empty">Select a case, or create one and run triage.</div>
-  </div>
-
-  <!-- RIGHT: time-travel recall + concurrency -->
-  <div class="col right">
-    <h2>Time-travel recall</h2>
-    <div class="note" style="margin-bottom:8px;">Ask what the agent's memory returns for a query. Toggle a past snapshot to prove recall excludes anything learned after that instant.</div>
-    <textarea id="recallQ" rows="2" placeholder="e.g. transaction just under the reporting threshold"></textarea>
-    <div class="row" style="margin:8px 0;">
-      <label class="note"><input type="checkbox" id="useAost" /> as of snapshot</label>
-      <button style="margin-left:auto;" onclick="doRecall()">Recall</button>
-    </div>
-    <input id="aostHlc" placeholder="HLC timestamp (auto-filled from a replay)" style="font-size:11px;margin-bottom:10px;display:none;" />
-    <div id="recallOut"></div>
-
-    <h2 style="margin-top:24px;">Concurrency proof</h2>
-    <div class="note" style="margin-bottom:8px;">Fire many agents at one fresh case at once. CockroachDB SERIALIZABLE isolation guarantees exactly one wins, so no duplicate report is ever filed.</div>
-    <div class="row">
-      <input id="raceN" value="12" style="width:70px;" />
-      <button style="flex:1;" onclick="raceClaim()">Race agents</button>
-    </div>
-    <div id="raceOut" style="margin-top:10px;"></div>
+</div>
+<div id="toast"></div>
+<div class="overlay" id="palette" onclick="if(event.target===this)closePalette()">
+  <div class="palette">
+    <input id="pq" placeholder="Semantic search across the memory ledger…" oninput="paletteSearch(this.value)" />
+    <div class="presults" id="presults"><div class="phint">Vector search over agent_memory · powered by CockroachDB distributed vector index</div></div>
+    <div class="phint"><span>↵ open case</span><span>esc close</span></div>
   </div>
 </div>
 
 <script>
 const API = location.origin;
-let selected = null;
-let lastHlc = null;
+let selected = null, lastHlc = null, currentCase = null, statsCache = null, lastReplay = null;
 
+/* ---- tiny helpers ---- */
 async function j(url, opts){ const r = await fetch(API+url, opts); if(!r.ok) throw new Error((await r.json()).detail||r.status); return r.json(); }
+const money = a => a!=null ? '$'+Number(a).toLocaleString() : '';
 const badge = a => a ? `<span class="badge b-${a}">${a}</span>` : `<span class="badge b-open">open</span>`;
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2600); }
+const ICON = {
+  overview:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+  console:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 5h16v14H4z" rx="2"/><path d="M8 10l3 2-3 2"/><path d="M13 14h4"/></svg>',
+  audit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 8v4l3 2"/></svg>',
+  typologies:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>',
+  link:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg>',
+};
+for(const k in ICON){ const el=document.getElementById('i-'+k); if(el) el.innerHTML=ICON[k]; }
 
-async function loadStats(){
-  const s = await j('/api/stats');
-  document.getElementById('stats').innerHTML = `
-    <div class="stat"><b>${s.cases}</b><span>cases</span></div>
-    <div class="stat"><b>${s.decided}</b><span>decided</span></div>
-    <div class="stat"><b>${s.memories}</b><span>memories</span></div>
-    <div class="stat"><b style="color:var(--escalate)">${s.escalated}</b><span>escalated</span></div>`;
+/* ---- router ---- */
+const META = {
+  overview:['Overview','Ledger / Overview'],
+  console:['Triage console','Ledger / Triage console'],
+  audit:['Audit & replay','Ledger / Audit & replay'],
+  typologies:['Typologies','Ledger / Typologies'],
+};
+function go(v){ if(location.hash==='#'+v) route(); else location.hash=v; }
+async function route(){
+  const v = (location.hash.replace('#','')||'overview');
+  const view = META[v]?v:'overview';
+  document.getElementById('viewTitle').textContent = META[view][0];
+  document.getElementById('viewCrumb').textContent = META[view][1];
+  document.querySelectorAll('.navitem').forEach(n=>n.classList.toggle('active', n.dataset.view===view));
+  const content = document.getElementById('content');
+  content.className = 'content' + (view==='console'?' split':'');
+  content.innerHTML = view==='console' ? '' : '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+  try { await RENDER[view](content); } catch(e){ content.innerHTML = `<div class="empty err">${e.message}</div>`; }
 }
+window.addEventListener('hashchange', route);
 
+/* ---- stats ---- */
+async function getStats(){ statsCache = await j('/api/stats'); return statsCache; }
+
+/* ================= OVERVIEW ================= */
+async function renderOverview(root){
+  const s = await getStats();
+  const cs = await j('/api/cases?limit=8');
+  const recent = cs.filter(c=>c.action).slice(0,6);
+  root.innerHTML = `
+    <div class="grid4">
+      ${statCard(s.cases,'cases')}${statCard(s.decided,'decided')}
+      ${statCard(s.escalated,'escalated')}${statCard(s.memories,'memory rows')}
+    </div>
+    <div class="grid2" style="align-items:start">
+      <div>
+        <div class="card">
+          <h3>Recent decisions</h3>
+          <div class="note" style="margin-bottom:8px">Each is an immutable record with the exact cluster timestamp the agent saw.</div>
+          ${recent.map(c=>`<div class="card nested click" onclick="openFromOverview('${c.case_id}')">
+            <div class="row"><div style="flex:1">${c.description}</div>${badge(c.action)}</div>
+          </div>`).join('') || '<div class="note">No decisions yet.</div>'}
+        </div>
+      </div>
+      <div>
+        <div class="card">
+          <h3>Why this holds up in an audit</h3>
+          <div class="note">One CockroachDB store keeps vectors, state, and coordination consistent. Three properties you can trigger live:</div>
+        </div>
+        ${proofCard('Time-travel replay','Reconstruct the exact memory and semantic recall the agent had at any past decision, in one SQL statement.','Open audit','go(\'audit\')')}
+        ${proofCard('Serializable concurrency','Many agents can race one case; exactly one wins, so no duplicate report is ever filed.','Run the race','runRaceInline(this)')}
+        ${proofCard('Durable memory','If an agent crashes mid-task, its partial memory survives and a second agent resumes to exactly one decision.','See scripts/failover_demo.py','toast(\'Run: uv run python scripts/failover_demo.py\')')}
+      </div>
+    </div>`;
+}
+const statCard = (v,l)=>`<div class="card stat"><b>${v??'—'}</b><span>${l}</span></div>`;
+const proofCard = (t,d,btn,fn)=>`<div class="card"><h3>${t}</h3><div class="note" style="margin-bottom:10px">${d}</div><button onclick="${fn}">${btn}</button></div>`;
+function openFromOverview(id){ selected=id; location.hash='console'; }
+async function runRaceInline(btn){ btn.disabled=true; btn.textContent='Racing 12 agents…';
+  try{ const r=await raceOnce(12); toast(`${r.winners} winner of 12 — no duplicate report`); btn.textContent=`✓ ${r.winners}/12 claimed (one winner)`; }
+  catch(e){ btn.textContent='Retry'; btn.disabled=false; toast(e.message); } }
+
+/* ================= CONSOLE ================= */
+async function renderConsole(root){
+  root.innerHTML = `<div class="pane list" id="pane-list"></div><div class="pane" id="pane-detail"></div>`;
+  await loadCases();
+  const target = selected || await firstDecided();
+  if(target) openCase(target); else document.getElementById('pane-detail').innerHTML = '<div class="empty">Create an alert to begin.</div>';
+}
+async function firstDecided(){ const cs=await j('/api/cases?limit=50'); const d=cs.filter(c=>c.status==='decided'); return (d[d.length-1]||cs[0])?.case_id; }
 async function loadCases(){
   const cs = await j('/api/cases?limit=50');
-  document.getElementById('cases').innerHTML = cs.map(c=>`
-    <div class="card ${selected===c.case_id?'sel':''}" onclick="openCase('${c.case_id}')">
-      <div class="desc">${c.description}</div>
-      <div class="meta">${badge(c.action||(c.status==='decided'?'':null))}
-        ${c.amount?('$'+c.amount.toLocaleString()):''}
-        <span style="margin-left:auto">${c.status}</span></div>
-    </div>`).join('') || '<div class="empty">No cases yet.</div>';
-}
-
-async function createCase(){
-  const description = document.getElementById('newDesc').value.trim();
-  if(!description) return;
-  const amount = parseFloat(document.getElementById('newAmt').value)||null;
-  const {case_id} = await j('/api/cases',{method:'POST',headers:{'content-type':'application/json'},
-    body:JSON.stringify({description,amount})});
-  document.getElementById('newDesc').value=''; document.getElementById('newAmt').value='';
-  selected = case_id; await loadCases(); await loadStats(); openCase(case_id);
-}
-
-async function openCase(id){
-  selected = id; await loadCases();
-  const c = await j('/api/cases/'+id);
-  const center = document.getElementById('center');
-  let replay = null;
-  if(c.status==='decided'){ try{ replay = await j('/api/cases/'+id+'/replay'); }catch(e){} }
-  center.innerHTML = `
-    <h2>Case detail</h2>
-    <div class="card" style="cursor:default">
-      <div class="desc">${c.description}</div>
-      <div class="meta">${c.amount?('$'+c.amount.toLocaleString()+' '+c.currency):''}
-        <span style="margin-left:auto">${c.status}</span></div>
+  const list = document.getElementById('pane-list'); if(!list) return;
+  list.innerHTML = `
+    <h2>New alert</h2>
+    <textarea id="newDesc" rows="3" placeholder="Describe an alert, e.g. 'Customer wired $9,500 to a new offshore account…'"></textarea>
+    <div class="row" style="margin:8px 0 18px;">
+      <input id="newAmt" placeholder="amount" style="width:110px;" />
+      <button class="primary" style="flex:1;" onclick="createCase()">Create alert</button>
     </div>
-    ${c.status!=='decided' ? `<button class="primary" id="triageBtn" onclick="runTriage('${id}')">Run triage agent</button>` : ''}
+    <h2>Cases</h2>
+    ${cs.map(c=>`<div class="card click ${selected===c.case_id?'sel':''}" onclick="openCase('${c.case_id}')">
+      <div class="desc">${c.description}</div>
+      <div class="meta">${badge(c.action||(c.status==='decided'?'':null))} ${money(c.amount)}
+        <span style="margin-left:auto">${c.status}</span></div>
+    </div>`).join('')}`;
+}
+async function createCase(){
+  const description=document.getElementById('newDesc').value.trim(); if(!description) return;
+  const amount=parseFloat(document.getElementById('newAmt').value)||null;
+  const {case_id}=await j('/api/cases',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({description,amount})});
+  selected=case_id; await loadCases(); openCase(case_id); toast('Alert created');
+}
+async function openCase(id){
+  selected=id; await loadCases();
+  const c=await j('/api/cases/'+id); currentCase=c;
+  const detail=document.getElementById('pane-detail'); if(!detail) return;
+  let replay=null; if(c.status==='decided'){ try{ replay=await j('/api/cases/'+id+'/replay'); }catch(e){} }
+  detail.innerHTML=`
+    <h2>Case detail</h2>
+    <div class="card"><div class="desc">${c.description}</div>
+      <div class="meta">${money(c.amount)} ${c.currency||''}<span style="margin-left:auto">${c.status}</span></div></div>
+    ${c.status!=='decided'?`<button class="primary" id="triageBtn" onclick="runTriage('${id}')">Run triage agent</button>`:''}
     <div id="replayArea"></div>`;
   if(replay) renderReplay(replay);
 }
-
 async function runTriage(id){
   const b=document.getElementById('triageBtn'); b.disabled=true; b.textContent='Agent thinking…';
   try{ await j('/api/cases/'+id+'/triage',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
-       await loadStats(); openCase(id);
-  }catch(e){ b.disabled=false; b.textContent='Retry triage'; alert(e.message); }
+    await getStats(); openCase(id); toast('Decision recorded to the ledger');
+  }catch(e){ b.disabled=false; b.textContent='Retry triage'; toast(e.message); }
 }
-
 function renderReplay(r){
-  const d = r.decision; lastHlc = d.snapshot_hlc;
-  const tl = r.ledger_at_decision.map(m=>`
-    <div class="tl ${m.kind}"><div class="kind">${m.kind}</div>
+  const d=r.decision; lastHlc=d.snapshot_hlc; lastReplay=r;
+  const tl=r.ledger_at_decision.map(m=>`<div class="tl ${m.kind}"><div class="kind">${m.kind}</div>
       <div class="content">${m.content}</div><div class="ts">${m.ts}</div></div>`).join('');
-  document.getElementById('replayArea').innerHTML = `
-    <h2 style="margin-top:20px;">Decision ${badge(d.action)} <span class="note">conf ${d.confidence}</span></h2>
-    <div class="card" style="cursor:default"><div class="desc">${d.rationale}</div>
+  document.getElementById('replayArea').innerHTML=`
+    <h2 style="margin-top:22px;">Decision ${badge(d.action)} <span class="note">confidence ${d.confidence}</span></h2>
+    <div class="card"><div class="desc">${d.rationale}</div>
       <div class="meta"><span>by ${d.agent_id}</span><span>${d.model_id}</span></div></div>
-    <h2 style="margin-top:20px;">Replayed memory at decision time</h2>
+    <h2 style="margin-top:22px;">Replayed memory at decision time</h2>
     <div class="banner">Snapshot HLC <code class="hlc">${d.snapshot_hlc}</code><br>
       Append-only ledger and <code>AS OF SYSTEM TIME</code> reconstructions
-      <span class="agree">${r.reconstructions_agree?'agree ✓':'DISAGREE ✗'}</span>
+      <span class="${r.reconstructions_agree?'agree':'err'}">${r.reconstructions_agree?'agree ✓':'DISAGREE ✗'}</span>
       (${r.ledger_at_decision.length} rows each) — this is the auditability proof.</div>
     <div class="timeline">${tl}</div>
-    <button onclick="pinHlc('${d.snapshot_hlc}')">Use this snapshot for time-travel recall →</button>`;
+    <div class="row" style="margin-top:16px;">
+      <button class="primary" onclick="compareRecall()">Compare recall: decision-time vs now</button>
+      ${d.action!=='clear'?`<button onclick="exportSAR()">Export SAR draft</button>`:''}
+    </div>
+    <div id="compareArea"></div>`;
+}
+function exportSAR(){
+  if(!lastReplay||!currentCase) return;
+  const d=lastReplay.decision;
+  const sar={
+    report_type:'Suspicious Activity Report (draft)',
+    generated_at:new Date().toISOString(),
+    case_id:currentCase.case_id,
+    external_ref:currentCase.external_ref||null,
+    subject_amount:currentCase.amount, currency:currentCase.currency,
+    alert:currentCase.description,
+    action:d.action, confidence:d.confidence,
+    narrative:d.rationale,
+    decided_by:d.agent_id, model:d.model_id, decided_at:d.decided_at,
+    replay_snapshot_hlc:d.snapshot_hlc,
+    audit_note:'Reconstructable via AS OF SYSTEM TIME on the CockroachDB memory ledger.',
+    memory_trail:lastReplay.ledger_at_decision.map(m=>({kind:m.kind,ts:m.ts,content:m.content})),
+  };
+  const blob=new Blob([JSON.stringify(sar,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download=`SAR-${currentCase.case_id.slice(0,8)}.json`; a.click(); URL.revokeObjectURL(a.href);
+  toast('SAR draft exported');
+}
+async function compareRecall(){
+  if(!currentCase||!lastHlc) return;
+  const area=document.getElementById('compareArea'); area.innerHTML='<div class="note" style="margin-top:12px">reconstructing…</div>';
+  const body=h=>JSON.stringify({query:currentCase.description,k:5,as_of_hlc:h});
+  try{
+    const [then,now]=await Promise.all([
+      j('/api/recall',{method:'POST',headers:{'content-type':'application/json'},body:body(lastHlc)}),
+      j('/api/recall',{method:'POST',headers:{'content-type':'application/json'},body:body(null)}),
+    ]);
+    const col=(title,sub,rr)=>`<div style="flex:1"><div style="font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink);font-weight:600">${title}</div>
+      <div class="note" style="margin-bottom:8px">${sub}</div>
+      ${rr.memories.map(m=>`<div class="card nested"><div class="note" style="text-transform:uppercase;font-size:11px">${m.kind} · ${m.distance.toFixed(3)}</div>
+        <div style="font-size:13px;margin-top:2px">${m.content.slice(0,120)}</div></div>`).join('')||'<div class="note">no memories at this instant</div>'}</div>`;
+    const grew=now.memories.length-then.memories.length;
+    area.innerHTML=`<div class="banner" style="margin-top:16px">Same query, two points in time. The left is exactly what the agent could recall when it decided; the right is what the ledger holds now.
+      ${grew>0?`<span class="agree">Memory has grown by ${grew} since the decision, yet the replay on the left is unchanged — faithful, not drifted.</span>`:'Identical, because no new memory was written after the decision.'}</div>
+      <div style="display:flex;gap:16px;margin-top:12px">${col('As of decision','AS OF SYSTEM TIME '+lastHlc.slice(0,10)+'…',then)}${col('Now','live ledger',now)}</div>`;
+  }catch(e){ area.innerHTML=`<div class="note err">${e.message}</div>`; }
 }
 
-function pinHlc(h){ document.getElementById('useAost').checked=true; toggleAost();
-  document.getElementById('aostHlc').value=h; document.getElementById('recallOut').scrollIntoView({behavior:'smooth'}); }
-function toggleAost(){ document.getElementById('aostHlc').style.display =
-  document.getElementById('useAost').checked ? 'block':'none'; }
-document.getElementById('useAost').addEventListener('change',toggleAost);
-
+/* ================= AUDIT ================= */
+async function renderAudit(root){
+  const cs = await j('/api/cases?limit=50');
+  const decided = cs.filter(c=>c.status==='decided');
+  root.innerHTML = `
+    <div class="grid2" style="align-items:start">
+      <div class="card">
+        <h3>Time-travel recall</h3>
+        <div class="note" style="margin-bottom:10px">Ask what the agent's memory returns for a query. Toggle a past snapshot to prove recall excludes anything learned after that instant.</div>
+        <textarea id="recallQ" rows="2" placeholder="e.g. transaction just under the reporting threshold"></textarea>
+        <div class="row" style="margin:8px 0;">
+          <label class="note"><input type="checkbox" id="useAost" style="width:auto;"/> as of snapshot</label>
+          <button style="margin-left:auto;" onclick="doRecall()">Recall</button>
+        </div>
+        <input id="aostHlc" placeholder="HLC timestamp" style="font-size:12px;margin-bottom:10px;display:none;"/>
+        <div id="recallOut"></div>
+      </div>
+      <div class="card">
+        <h3>Decision ledger</h3>
+        <div class="note" style="margin-bottom:10px">Every decision, immutable, with the snapshot it can be replayed against. Click to inspect in the console.</div>
+        <table><thead><tr><th>Alert</th><th>Action</th><th>Amount</th></tr></thead><tbody>
+        ${decided.map(c=>`<tr class="click" onclick="openFromOverview('${c.case_id}')">
+          <td>${c.description.slice(0,58)}${c.description.length>58?'…':''}</td><td>${badge(c.action)}</td><td>${money(c.amount)}</td></tr>`).join('')}
+        </tbody></table>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Concurrency proof</h3>
+      <div class="note" style="margin-bottom:10px">Fire many agents at one fresh case at once. SERIALIZABLE isolation guarantees exactly one wins.</div>
+      <div class="row"><input id="raceN" value="12" style="width:80px;"/><button onclick="raceClaim()">Race agents</button></div>
+      <div id="raceOut" style="margin-top:10px;"></div>
+    </div>`;
+  const chk=document.getElementById('useAost');
+  chk.addEventListener('change',()=>{ document.getElementById('aostHlc').style.display=chk.checked?'block':'none'; });
+}
 async function doRecall(){
-  const query = document.getElementById('recallQ').value.trim(); if(!query) return;
-  const useA = document.getElementById('useAost').checked;
-  const as_of_hlc = useA ? (document.getElementById('aostHlc').value.trim()||lastHlc) : null;
-  const out = document.getElementById('recallOut');
-  out.innerHTML = '<div class="note">recalling…</div>';
+  const query=document.getElementById('recallQ').value.trim(); if(!query) return;
+  const useA=document.getElementById('useAost').checked;
+  const as_of_hlc=useA?(document.getElementById('aostHlc').value.trim()||lastHlc):null;
+  const out=document.getElementById('recallOut'); out.innerHTML='<div class="note">recalling…</div>';
   try{
-    const r = await j('/api/recall',{method:'POST',headers:{'content-type':'application/json'},
-      body:JSON.stringify({query,k:5,as_of_hlc})});
-    out.innerHTML = `<div class="note flash">${as_of_hlc?('AS OF '+as_of_hlc):'live (now)'}</div>
+    const r=await j('/api/recall',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query,k:5,as_of_hlc})});
+    out.innerHTML=`<div class="note flash">${as_of_hlc?('AS OF '+as_of_hlc):'live (now)'}</div>
       <div style="margin:8px 0"><b class="note">Typologies</b></div>
       ${r.patterns.map(p=>`<div class="pill">${p.label} <span class="dist">${p.distance.toFixed(3)}</span></div>`).join('')}
-      <div style="margin:10px 0 4px"><b class="note">Recalled memories (${r.memories.length})</b></div>
-      ${r.memories.map(m=>`<div class="card" style="cursor:default;padding:9px"><div class="note" style="text-transform:uppercase">${m.kind} · ${m.distance.toFixed(3)}</div><div style="font-size:12px;margin-top:3px">${m.content.slice(0,140)}</div></div>`).join('')||'<div class="note">no memories at this timestamp</div>'}`;
-  }catch(e){ out.innerHTML = `<div class="note" style="color:var(--escalate)">${e.message}</div>`; }
+      <div style="margin:12px 0 6px"><b class="note">Recalled memories (${r.memories.length})</b></div>
+      ${r.memories.map(m=>`<div class="card nested"><div class="note" style="text-transform:uppercase;font-size:11px">${m.kind} · ${m.distance.toFixed(3)}</div><div style="font-size:13px;margin-top:3px">${m.content.slice(0,140)}</div></div>`).join('')||'<div class="note">no memories at this timestamp</div>'}`;
+  }catch(e){ out.innerHTML=`<div class="note err">${e.message}</div>`; }
 }
-
+async function raceOnce(n){
+  const {case_id}=await j('/api/cases',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({description:'Concurrency probe '+new Date().toISOString(),amount:1})});
+  const calls=Array.from({length:n},(_,i)=>j('/api/cases/'+case_id+'/triage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({agent_id:'agent-'+i})}).catch(e=>({error:e.message})));
+  const res=await Promise.all(calls);
+  return { winners:res.filter(r=>r&&r.claimed===true).length, losers:res.filter(r=>r&&r.claimed===false).length, n };
+}
 async function raceClaim(){
-  const n = parseInt(document.getElementById('raceN').value)||12;
-  const out = document.getElementById('raceOut'); out.innerHTML='<div class="note">creating fresh case + racing…</div>';
-  // fresh case
-  const {case_id} = await j('/api/cases',{method:'POST',headers:{'content-type':'application/json'},
-    body:JSON.stringify({description:'Concurrency probe '+new Date().toISOString(),amount:1})});
-  // fire N triage calls at once; exactly one should claim, others skip
-  const calls = Array.from({length:n},(_, i)=>
-    j('/api/cases/'+case_id+'/triage',{method:'POST',headers:{'content-type':'application/json'},
-      body:JSON.stringify({agent_id:'agent-'+i})}).catch(e=>({error:e.message})));
-  const res = await Promise.all(calls);
-  const winners = res.filter(r=>r && r.claimed===true);
-  const losers = res.filter(r=>r && r.claimed===false);
-  out.innerHTML = `<div class="banner">${n} agents raced.<br>
-    <span class="win">${winners.length} winner</span> ·
-    <span class="lose">${losers.length} correctly skipped</span><br>
-    ${winners.length===1?'<span class="win">✓ exactly one claim — no duplicate report</span>':'<span style="color:var(--escalate)">✗ unexpected</span>'}</div>`;
-  await loadStats(); await loadCases();
+  const n=parseInt(document.getElementById('raceN').value)||12;
+  const out=document.getElementById('raceOut'); out.innerHTML='<div class="note">creating fresh case + racing…</div>';
+  try{ const r=await raceOnce(n);
+    out.innerHTML=`<div class="banner">${n} agents raced.<br><span class="win">${r.winners} winner</span> · <span class="lose">${r.losers} correctly skipped</span><br>
+      ${r.winners===1?'<span class="win">✓ exactly one claim — no duplicate report</span>':'<span class="err">✗ unexpected</span>'}</div>`;
+    await getStats();
+  }catch(e){ out.innerHTML=`<div class="note err">${e.message}</div>`; }
 }
 
-loadStats(); loadCases(); setInterval(loadStats, 8000);
+/* ================= TYPOLOGIES ================= */
+async function renderTypologies(root){
+  const ps = await j('/api/patterns');
+  root.innerHTML = `
+    <div class="card"><h3>Known typologies (institutional memory)</h3>
+      <div class="note">Each typology is embedded as a VECTOR(256) in CockroachDB and recalled by similarity during triage.</div></div>
+    <div class="grid3">
+      ${ps.map(p=>`<div class="card"><div class="row" style="margin-bottom:6px"><h3 style="margin:0;flex:1">${p.label}</h3>${badge(p.severity)}</div>
+        <div class="note">${p.description}</div></div>`).join('')}
+    </div>`;
+}
+
+const RENDER = { overview:renderOverview, console:renderConsole, audit:renderAudit, typologies:renderTypologies };
+
+/* ---- command palette (semantic search over the ledger) ---- */
+let palTimer=null, palResults=[];
+function openPalette(){ const p=document.getElementById('palette'); p.classList.add('show');
+  const i=document.getElementById('pq'); i.value=''; i.focus();
+  document.getElementById('presults').innerHTML='<div class="phint">Vector search over agent_memory · CockroachDB distributed vector index</div>'; }
+function closePalette(){ document.getElementById('palette').classList.remove('show'); }
+function paletteSearch(q){ clearTimeout(palTimer); if(!q.trim()){ palResults=[]; return; }
+  palTimer=setTimeout(async()=>{
+    try{ const r=await j('/api/recall',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query:q,k:8})});
+      const seen=new Set(); palResults=r.memories.filter(m=>m.case_id&&!seen.has(m.case_id)&&seen.add(m.case_id));
+      document.getElementById('presults').innerHTML = palResults.map((m,idx)=>`<div class="presult ${idx===0?'active':''}" onclick="paletteOpen('${m.case_id}')">
+        <div class="k">${m.kind} · ${m.distance.toFixed(3)}</div><div>${m.content.slice(0,92)}</div></div>`).join('') || '<div class="phint">No matches.</div>';
+    }catch(e){}
+  },220);
+}
+function paletteOpen(id){ selected=id; closePalette();
+  if((location.hash.replace('#','')||'overview')==='console'){ openCase(id); } else { location.hash='console'; } }
+
+/* ---- system status ---- */
+async function loadHealth(){ const el=document.getElementById('status'); if(!el) return;
+  try{ const h=await j('/api/health');
+    el.innerHTML=`<span class="dot"></span> ${h.cluster_region} · ${h.db_latency_ms} ms · ${h.model.split('.').pop()}`;
+  }catch(e){ el.innerHTML='<span class="dot bad"></span> offline'; } }
+
+/* ---- keyboard ---- */
+document.addEventListener('keydown',e=>{
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){ e.preventDefault(); openPalette(); }
+  else if(e.key==='Escape'){ closePalette(); }
+  else if(e.key==='Enter' && document.getElementById('palette').classList.contains('show') && palResults[0]){ paletteOpen(palResults[0].case_id); }
+});
+
+/* boot */
+route();
+loadHealth(); setInterval(loadHealth, 15000);
+setInterval(async()=>{ try{ await getStats(); if((location.hash.replace('#','')||'overview')==='overview') route(); }catch(e){} }, 15000);
 </script>
 </body>
 </html>

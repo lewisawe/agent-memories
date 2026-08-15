@@ -9,7 +9,13 @@ dependencies = [
     "fastapi>=0.141.1",
     "mangum>=0.21.0",
     "numpy>=2.5.2",
+    "psycopg-pool>=3.3.1",
     "psycopg[binary]>=3.2",
     "python-dotenv>=1.2.2",
     "uvicorn[standard]>=0.52.3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
 ]

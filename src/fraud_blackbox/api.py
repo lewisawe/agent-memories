@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import agent, cases, config, db
 from . import memory as mem
@@ -27,28 +27,31 @@ WEB_DIR = next((p for p in _web_candidates if p.exists()), None)
 
 
 class NewCase(BaseModel):
-    description: str
-    amount: float | None = None
-    currency: str = "USD"
-    customer_ref: str | None = None
-    external_ref: str | None = None
+    description: str = Field(min_length=1, max_length=2000)
+    amount: float | None = Field(default=None, ge=0, le=1e12)
+    currency: str = Field(default="USD", max_length=8)
+    customer_ref: str | None = Field(default=None, max_length=128)
+    external_ref: str | None = Field(default=None, max_length=128)
 
 
 class TriageReq(BaseModel):
-    agent_id: str | None = None
+    agent_id: str | None = Field(default=None, max_length=64)
 
 
 class RecallReq(BaseModel):
-    query: str
-    k: int = 5
-    as_of_hlc: str | None = None
+    query: str = Field(min_length=1, max_length=2000)
+    k: int = Field(default=5, ge=1, le=20)
+    as_of_hlc: str | None = Field(default=None, max_length=64)
 
 
 @app.get("/api/health")
 def health():
-    with db.connect() as conn:
-        conn.execute("SELECT 1")
-    return {"ok": True, "model": config.BEDROCK_MODEL_ID, "embed": config.EMBED_MODEL_ID}
+    import re
+    latency_ms = db.db_latency_ms()
+    m = re.search(r"(aws|gcp|azure)-[a-z0-9-]+", config.DATABASE_URL)
+    region = m.group(0) if m else "cockroachdb cloud"
+    return {"ok": True, "model": config.BEDROCK_MODEL_ID, "embed": config.EMBED_MODEL_ID,
+            "db_latency_ms": latency_ms, "cluster_region": region}
 
 
 @app.get("/api/stats")

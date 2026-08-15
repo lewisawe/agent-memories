@@ -2,7 +2,7 @@
 FROM public.ecr.aws/lambda/python:3.12
 
 RUN pip install --no-cache-dir \
-    "psycopg[binary]>=3.2" boto3 numpy python-dotenv fastapi mangum
+    "psycopg[binary]>=3.2" psycopg-pool boto3 numpy python-dotenv fastapi mangum
 
 # app code + dashboard
 COPY src/fraud_blackbox ${LAMBDA_TASK_ROOT}/fraud_blackbox

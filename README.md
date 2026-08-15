@@ -5,8 +5,6 @@ Every decision it makes can be replayed exactly: the same alert, the same recall
 context, and the same reasoning it had at the moment it decided. Built for the CockroachDB
 x AWS "Build with Agentic Memory" hackathon.
 
-**Live demo:** https://wqygozdra6d3n6jx4zpunfgqce0xnlra.lambda-url.us-east-1.on.aws/
-
 ## The problem
 
 Automated financial-crime decisions are subject to audit. Months after an agent flags or
@@ -147,7 +145,8 @@ src/fraud_blackbox/
   cases.py                   case ingestion
   agent.py                   Nova triage loop + crash-recovery resume
   api.py                     FastAPI + Mangum handler, serves the dashboard
-web/index.html               single-file dashboard
+web/index.html               single-file product UI: Overview, Triage console,
+                             Audit & replay, Typologies (shadcn-style, served by the API)
 poc/ , scripts/              the three proofs, seeding, reset
 deploy/                      Dockerfile, deploy.sh, bundled CA cert
 mcp/README.md                auditor read-path via the Cloud Managed MCP Server
