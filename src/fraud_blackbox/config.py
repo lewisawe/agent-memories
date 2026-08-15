@@ -1,10 +1,43 @@
 """Central configuration, loaded from environment / .env."""
 import os
+import random
+import time
 
 import boto3
+import botocore.exceptions
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# Bedrock error codes worth retrying: transient capacity / rate limits, not client errors.
+_RETRYABLE_BEDROCK = frozenset({
+    "ThrottlingException", "TooManyRequestsException", "ModelTimeoutException",
+    "ServiceUnavailableException", "ServiceQuotaExceededException",
+    "ModelNotReadyException", "InternalServerException",
+})
+
+
+def invoke_with_retry(fn, *, max_attempts: int = 5, base_delay: float = 0.5):
+    """Call a Bedrock operation with exponential backoff + jitter on transient errors.
+
+    A single ThrottlingException mid-demo would otherwise kill a triage run. Retryable
+    error codes back off (0.5s, 1s, 2s, ...) with jitter; anything else re-raises at once.
+    """
+    attempt = 0
+    while True:
+        try:
+            return fn()
+        except botocore.exceptions.ClientError as e:
+            code = e.response.get("Error", {}).get("Code", "")
+            attempt += 1
+            if code not in _RETRYABLE_BEDROCK or attempt >= max_attempts:
+                raise
+            time.sleep(base_delay * (2 ** (attempt - 1)) + random.uniform(0, 0.25))
+        except botocore.exceptions.ReadTimeoutError:
+            attempt += 1
+            if attempt >= max_attempts:
+                raise
+            time.sleep(base_delay * (2 ** (attempt - 1)) + random.uniform(0, 0.25))
 
 
 def boto3_session() -> "boto3.Session":

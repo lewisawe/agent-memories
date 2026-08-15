@@ -82,3 +82,41 @@ def test_recall(monkeypatch):
 def test_recall_rejects_blank_query():
     r = client.post("/api/recall", json={"query": ""})
     assert r.status_code == 422
+
+
+def test_recall_includes_sql(monkeypatch):
+    monkeypatch.setattr(mem, "recall_patterns", lambda q, k=3: [])
+    monkeypatch.setattr(mem, "recall_memory", lambda q, k=5, as_of_hlc=None: [])
+    r = client.post("/api/recall", json={"query": "threshold", "k": 3})
+    assert r.status_code == 200
+    assert "AS OF SYSTEM TIME" not in r.json()["sql"]["memories"]
+    assert "embedding <->" in r.json()["sql"]["memories"]
+
+
+def test_counterfactual_404_when_undecided(monkeypatch):
+    monkeypatch.setattr(mem, "counterfactual", lambda cid: {"case_id": cid, "decided": False})
+    r = client.get("/api/cases/abc/counterfactual")
+    assert r.status_code == 404
+
+
+def test_counterfactual_ok(monkeypatch):
+    monkeypatch.setattr(mem, "counterfactual",
+                        lambda cid: {"case_id": cid, "decided": True, "verdict": "stable",
+                                     "then": [], "now": [], "newly_ranked": []})
+    r = client.get("/api/cases/abc/counterfactual")
+    assert r.status_code == 200 and r.json()["verdict"] == "stable"
+
+
+def test_integrity(monkeypatch):
+    monkeypatch.setattr(mem, "verify_integrity",
+                        lambda case_id=None: {"ok": True, "rows_verified": 12, "results": []})
+    r = client.get("/api/integrity")
+    assert r.status_code == 200 and r.json()["ok"] is True and r.json()["rows_verified"] == 12
+
+
+def test_vectormap(monkeypatch):
+    monkeypatch.setattr(mem, "vector_map",
+                        lambda memory_limit=80: {"points": [{"type": "pattern", "x": 0.1, "y": 0.2}],
+                                                 "patterns": 1, "memories": 0})
+    r = client.get("/api/vectormap")
+    assert r.status_code == 200 and r.json()["points"][0]["type"] == "pattern"

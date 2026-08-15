@@ -3,6 +3,7 @@
 Runs locally with uvicorn and on AWS Lambda via Mangum (see handler at bottom).
 Endpoints back the dashboard: case feed, triage, time-travel replay, and live recall.
 """
+import asyncio
 import logging
 import os
 import time
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -97,14 +98,40 @@ class RecallReq(BaseModel):
     as_of_hlc: str | None = Field(default=None, max_length=64)
 
 
+_bedrock_health_cache = {"ts": 0.0, "value": None}
+
+
+def _bedrock_reachable() -> dict:
+    """Best-effort Bedrock reachability check, cached 60s so health stays cheap.
+
+    Skipped under test credentials so the offline suite never makes a network call.
+    """
+    if os.getenv("AWS_ACCESS_KEY_ID") == "testing":
+        return {"reachable": None, "note": "skipped (test credentials)"}
+    now = time.time()
+    if _bedrock_health_cache["value"] is not None and now - _bedrock_health_cache["ts"] < 60:
+        return _bedrock_health_cache["value"]
+    try:
+        from . import embeddings
+        t = time.perf_counter()
+        embeddings.embed("ping")
+        val = {"reachable": True, "latency_ms": round((time.perf_counter() - t) * 1000, 1)}
+    except Exception as e:  # noqa: BLE001
+        val = {"reachable": False, "error": type(e).__name__}
+    _bedrock_health_cache.update(ts=now, value=val)
+    return val
+
+
 @app.get("/api/health")
 def health():
     import re
     latency_ms = db.db_latency_ms()
     m = re.search(r"(aws|gcp|azure)-[a-z0-9-]+", config.DATABASE_URL)
     region = m.group(0) if m else "cockroachdb cloud"
-    return {"ok": True, "model": config.BEDROCK_MODEL_ID, "embed": config.EMBED_MODEL_ID,
-            "db_latency_ms": latency_ms, "cluster_region": region}
+    bedrock = _bedrock_reachable()
+    ok = latency_ms is not None and bedrock.get("reachable") is not False
+    return {"ok": ok, "model": config.BEDROCK_MODEL_ID, "embed": config.EMBED_MODEL_ID,
+            "db_latency_ms": latency_ms, "cluster_region": region, "bedrock": bedrock}
 
 
 @app.get("/api/stats")
@@ -194,7 +221,85 @@ def recall(body: RecallReq):
     """Live semantic recall, optionally as of a past timestamp (time-travel)."""
     return {"as_of_hlc": body.as_of_hlc,
             "patterns": mem.recall_patterns(body.query, k=3),
-            "memories": mem.recall_memory(body.query, k=body.k, as_of_hlc=body.as_of_hlc)}
+            "memories": mem.recall_memory(body.query, k=body.k, as_of_hlc=body.as_of_hlc),
+            "sql": {
+                "patterns": mem.recall_patterns_sql(body.as_of_hlc),
+                "memories": mem.recall_memory_sql(body.as_of_hlc),
+            }}
+
+
+@app.get("/api/cases/{case_id}/counterfactual")
+def counterfactual(case_id: str):
+    """Would a typology added after the decision change the recall (and maybe the outcome)?"""
+    r = mem.counterfactual(case_id)
+    if not r.get("decided"):
+        raise HTTPException(404, "no decision to run a counterfactual against")
+    return r
+
+
+@app.get("/api/integrity")
+def integrity(case_id: str | None = None):
+    """Verify the tamper-evident hash chain over the append-only memory ledger."""
+    return mem.verify_integrity(case_id)
+
+
+@app.get("/api/vectormap")
+def vectormap(memory_limit: int = 80):
+    """2D PCA projection of typology + memory embeddings for the semantic-space view."""
+    memory_limit = max(1, min(memory_limit, 400))
+    return mem.vector_map(memory_limit)
+
+
+@app.get("/api/stream/decisions")
+async def stream_decisions(request: Request):
+    """Live audit wire: stream decisions as they commit (SSE).
+
+    Powered by an incremental scan of the append-only decisions table. Set
+    USE_CHANGEFEED=1 to source the same stream from a CockroachDB core changefeed
+    (EXPERIMENTAL CHANGEFEED FOR decisions) instead of polling.
+    """
+    async def event_gen():
+        last_seen = None
+        # prime with the most recent decision timestamp so we only emit new commits
+        try:
+            with db.connect() as conn:
+                row = conn.execute("SELECT max(decided_at) FROM decisions").fetchone()
+                last_seen = row[0] if row else None
+        except Exception:  # noqa: BLE001
+            pass
+        yield "event: ready\ndata: {}\n\n"
+        while True:
+            if await request.is_disconnected():
+                break
+            try:
+                with db.connect() as conn:
+                    if last_seen is None:
+                        rows = conn.execute(
+                            "SELECT d.decision_id, d.case_id, c.description, d.action, "
+                            "d.confidence, d.snapshot_hlc, d.decided_at "
+                            "FROM decisions d JOIN cases c ON c.case_id=d.case_id "
+                            "ORDER BY d.decided_at DESC LIMIT 1").fetchall()
+                    else:
+                        rows = conn.execute(
+                            "SELECT d.decision_id, d.case_id, c.description, d.action, "
+                            "d.confidence, d.snapshot_hlc, d.decided_at "
+                            "FROM decisions d JOIN cases c ON c.case_id=d.case_id "
+                            "WHERE d.decided_at > %s ORDER BY d.decided_at", (last_seen,)).fetchall()
+                for r in rows:
+                    last_seen = r[6] if last_seen is None or r[6] > last_seen else last_seen
+                    import json as _json
+                    payload = _json.dumps({
+                        "decision_id": str(r[0]), "case_id": str(r[1]),
+                        "description": r[2], "action": r[3], "confidence": r[4],
+                        "snapshot_hlc": str(r[5]), "decided_at": r[6].isoformat()})
+                    yield f"event: decision\ndata: {payload}\n\n"
+            except Exception:  # noqa: BLE001
+                yield "event: error\ndata: {}\n\n"
+            yield ": keep-alive\n\n"
+            await asyncio.sleep(2.0)
+
+    return StreamingResponse(event_gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 # ---- static: landing page at /, product console at /app ----

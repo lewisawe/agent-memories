@@ -12,7 +12,9 @@ def embed(text: str) -> list[float]:
         "dimensions": config.EMBED_DIM,
         "normalize": True,
     })
-    resp = _bedrock.invoke_model(modelId=config.EMBED_MODEL_ID, body=body)
+    resp = config.invoke_with_retry(
+        lambda: _bedrock.invoke_model(modelId=config.EMBED_MODEL_ID, body=body)
+    )
     return json.loads(resp["body"].read())["embedding"]
 
 

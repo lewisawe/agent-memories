@@ -42,6 +42,30 @@ This is the part a Pinecone-plus-Postgres stack cannot do:
 - **Always-on durability.** Committed memory survives node and region failure with no data
   loss, so the agent never loses context.
 
+## Standout capabilities
+
+Built on top of the ledger, each visible in the product console:
+
+- **Memory that compounds.** On every alert the agent recalls its own prior decisions on
+  semantically similar cases and cites them, so repeated patterns get consistent treatment.
+  The precedents are written into the append-only ledger and shown on replay
+  (`recall_prior_decisions` in `memory.py`).
+- **Tamper-evident ledger.** Each memory row carries a hash chain,
+  `sha256(prev_hash | memory_id | kind | content)`, chained per case. A single "Verify
+  integrity" call proves no row was altered, reordered, or deleted (`verify_integrity`,
+  `/api/integrity`).
+- **Counterfactual replay.** Compares the typologies recalled at the decision snapshot
+  (`AS OF SYSTEM TIME`) against today's, and reports whether a newly-added typology would
+  change the outcome, without mutating any history (`/api/cases/{id}/counterfactual`).
+- **Semantic memory map.** Server-side PCA over the `VECTOR(256)` embeddings projects
+  typologies and memory rows to 2D so you can see the clusters the agent recalls by
+  (`/api/vectormap`).
+- **Live audit feed.** Committed decisions stream to an auditor in real time over SSE,
+  backed by an incremental scan of the append-only `decisions` table (or a CockroachDB core
+  changefeed when `USE_CHANGEFEED=1`). See `/api/stream/decisions`.
+- **Query transparency.** A toggle reveals the exact CockroachDB SQL (the `embedding <->`
+  recall and the `AS OF SYSTEM TIME` replay) behind each panel.
+
 ## CockroachDB tools used (2 of the required tools)
 
 - **Distributed Vector Indexing.** `known_patterns.embedding` and `agent_memory.embedding`
@@ -135,19 +159,20 @@ creates the execution role and function, and prints the public Function URL.
 ## Project layout
 
 ```
-db/schema.sql                append-only ledger + vector indexes + serializable claims
+db/schema.sql                append-only ledger (+ tamper-evident hash chain) + vector indexes + serializable claims
 src/fraud_blackbox/
-  config.py                  env config, Lambda-safe boto3 session, TLS cert handling
+  config.py                  env config, Lambda-safe boto3 session, TLS certs, Bedrock retry/backoff
   db.py                      connections + serializable retry + cluster_logical_timestamp
-  embeddings.py              Titan embeddings
-  memory.py                  write / recall (vector) / replay (AS OF SYSTEM TIME + ledger)
+  embeddings.py              Titan embeddings (retry-wrapped)
+  memory.py                  write + hash chain, recall (vector), prior-decision recall (compounding),
+                             replay (AS OF SYSTEM TIME + ledger), counterfactual, integrity, PCA map
   claims.py                  serializable single-winner case claim
   cases.py                   case ingestion
-  agent.py                   Nova triage loop + crash-recovery resume
-  api.py                     FastAPI + Mangum handler, serves the dashboard
+  agent.py                   Nova triage loop (cites precedents) + crash-recovery resume
+  api.py                     FastAPI + Mangum handler, serves the dashboard, SSE decision stream
 web/landing.html             marketing/explainer home page (served at /)
 web/index.html               product console (served at /app): Overview, Triage console,
-                             Audit & replay, Typologies (shadcn-style, served by the API)
+                             Audit & replay, Typologies, Vector map, Live audit feed, Agent swarm
 poc/ , scripts/              the three proofs, seeding, reset
 deploy/                      Dockerfile, deploy.sh, bundled CA cert
 mcp/README.md                auditor read-path via the Cloud Managed MCP Server

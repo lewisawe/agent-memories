@@ -158,6 +158,28 @@
            padding:12px 16px; border-radius:14px; font-size:13px; box-shadow:var(--shadow);
            opacity:0; transform:translateY(8px); transition:.2s; pointer-events:none; z-index:50; }
   #toast.show { opacity:1; transform:none; }
+
+  .sqlbox { margin:10px 0; border:1px solid var(--hairline); border-radius:10px; overflow:hidden; background:var(--surface-alt); }
+  .sqlcap { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--mid);
+            padding:7px 12px; border-bottom:1px solid var(--hairline); }
+  .sqlbox pre { margin:0; padding:12px; font-family:var(--mono); font-size:12px; line-height:1.5;
+                color:var(--ink-soft); white-space:pre-wrap; overflow-x:auto; }
+  .compound { border:1px dashed var(--ink); background:var(--surface-alt); border-radius:10px;
+              padding:10px 12px; margin-top:12px; font-size:13px; }
+  .compound .pc { display:inline-block; margin:3px 4px 0 0; padding:2px 10px; border-radius:18px;
+                  background:var(--paper); border:1px solid var(--hairline); font-size:12px; }
+  .vmwrap { position:relative; }
+  .vmsvg { width:100%; height:520px; background:var(--paper); border:1px solid var(--hairline); border-radius:16px; }
+  .vmsvg circle.mem { fill:var(--mid); opacity:.55; }
+  .vmsvg circle.pat { fill:var(--ember); }
+  .vmsvg text.lbl { font-size:10px; fill:var(--ink-soft); font-family:var(--font); }
+  .vmlegend { display:flex; gap:16px; font-size:12px; color:var(--mid); margin-top:10px; align-items:center; }
+  .vmlegend .dot { width:9px; height:9px; border-radius:50%; display:inline-block; margin-right:5px; vertical-align:middle; }
+  .feedrow { display:flex; gap:12px; align-items:center; padding:12px; border-bottom:1px solid var(--hairline); }
+  .feedrow .when { font-family:var(--mono); font-size:11px; color:var(--mid); white-space:nowrap; }
+  .livedot { width:8px; height:8px; border-radius:50%; background:var(--ember); display:inline-block;
+             margin-right:6px; animation:pulse 1.4s infinite; }
+  @keyframes pulse { 0%{opacity:.3} 50%{opacity:1} 100%{opacity:.3} }
 </style>
 </head>
 <body>
@@ -172,6 +194,8 @@
     <div class="navitem" data-view="console" onclick="go('console')"><span id="i-console"></span><span>Triage console</span></div>
     <div class="navitem" data-view="audit" onclick="go('audit')"><span id="i-audit"></span><span>Audit &amp; replay</span></div>
     <div class="navitem" data-view="typologies" onclick="go('typologies')"><span id="i-typologies"></span><span>Typologies</span></div>
+    <div class="navitem" data-view="vectormap" onclick="go('vectormap')"><span id="i-vectormap"></span><span>Vector map</span></div>
+    <div class="navitem" data-view="feed" onclick="go('feed')"><span id="i-feed"></span><span>Live audit feed</span></div>
     <div class="navitem" data-view="swarm" onclick="go('swarm')"><span id="i-swarm"></span><span>Agent swarm</span></div>
     <div class="spacer"></div>
     <div class="navfoot">
@@ -187,6 +211,8 @@
       </div>
       <div class="status" id="status" title="cluster health"><span class="dot"></span> connecting…</div>
       <div class="search" onclick="openPalette()">Search cases, decisions… <span class="kbd">⌘K</span></div>
+      <label class="status" style="cursor:pointer" title="Reveal the exact CockroachDB SQL behind each panel"><input type="checkbox" id="sqlToggle" style="width:auto;margin:0" onchange="window.SHOWSQL=this.checked;toast(this.checked?'Showing executed SQL':'SQL hidden')"> SQL</label>
+      <button id="demoBtn" onclick="guidedDemo()">▶ Guided demo</button>
       <button class="primary" onclick="go('console')">New alert</button>
     </div>
     <div class="content" id="content"><div class="empty">Loading…</div></div>
@@ -211,12 +237,17 @@ const money = a => a!=null ? '$'+Number(a).toLocaleString() : '';
 const badge = a => a ? `<span class="badge b-${a}">${a}</span>` : `<span class="badge b-open">open</span>`;
 const shortTime = s => { try { return new Date(s).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}); } catch(e){ return s; } };
 function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2600); }
+const esc = s => (s==null?'':String(s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function sqlBlock(label, sql){ if(!window.SHOWSQL||!sql) return '';
+  return `<div class="sqlbox"><div class="sqlcap">${label} · executed on CockroachDB</div><pre>${esc(sql)}</pre></div>`; }
 const ICON = {
   overview:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
   console:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 5h16v14H4z" rx="2"/><path d="M8 10l3 2-3 2"/><path d="M13 14h4"/></svg>',
   audit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 8v4l3 2"/></svg>',
   typologies:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>',
   swarm:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="6" cy="7" r="2.4"/><circle cx="18" cy="7" r="2.4"/><circle cx="12" cy="17" r="2.4"/><path d="M7.7 8.7l3 6M16.3 8.7l-3 6"/></svg>',
+  vectormap:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 3v18h18"/><circle cx="8" cy="15" r="1.6"/><circle cx="13" cy="9" r="1.6"/><circle cx="18" cy="12" r="1.6"/><circle cx="10" cy="7" r="1.6"/></svg>',
+  feed:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5"/></svg>',
   link:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg>',
 };
 for(const k in ICON){ const el=document.getElementById('i-'+k); if(el) el.innerHTML=ICON[k]; }
@@ -227,10 +258,13 @@ const META = {
   console:['Triage console','Ledger / Triage console'],
   audit:['Audit & replay','Ledger / Audit & replay'],
   typologies:['Typologies','Ledger / Typologies'],
+  vectormap:['Vector map','Ledger / Vector map'],
+  feed:['Live audit feed','Ledger / Live audit feed'],
   swarm:['Agent swarm','Ledger / Agent swarm'],
 };
 function go(v){ if(location.hash==='#'+v) route(); else location.hash=v; }
 async function route(){
+  if(window._sse){ window._sse.close(); window._sse=null; }
   const v = (location.hash.replace('#','')||'overview');
   const view = META[v]?v:'overview';
   document.getElementById('viewTitle').textContent = META[view][0];
@@ -342,17 +376,22 @@ function renderReplay(r){
     <h2 style="margin-top:22px;">Decision ${badge(d.action)} <span class="note">confidence ${d.confidence}</span></h2>
     <div class="card"><div class="desc">${d.rationale}</div>
       ${d.recalled_typologies&&d.recalled_typologies.length?`<div style="margin-top:10px">${d.recalled_typologies.map(t=>`<span class="pill">${t}</span>`).join('')}</div>`:''}
+      ${d.precedents&&d.precedents.length?`<div class="compound"><b>Memory compounds:</b> at decision time the agent recalled its own prior rulings on similar cases —
+        ${d.precedents.map(p=>`<span class="pc">${p.action} · ${p.distance.toFixed(3)} · ${esc((p.description||'').slice(0,60))}</span>`).join('')}</div>`:''}
       <div class="meta"><span>by ${d.agent_id}</span><span>${d.model_id}</span></div></div>
     <h2 style="margin-top:22px;">Replayed memory at decision time</h2>
     <div class="banner">Snapshot HLC <code class="hlc">${d.snapshot_hlc}</code><br>
       Append-only ledger and <code>AS OF SYSTEM TIME</code> reconstructions
       <span class="${r.reconstructions_agree?'agree':'err'}">${r.reconstructions_agree?'agree ✓':'DISAGREE ✗'}</span>
       (${r.ledger_at_decision.length} rows each) — this is the auditability proof.</div>
+    ${sqlBlock('Replay query',(r.sql&&r.sql.as_of_system_time)||'')}
     <div class="timeline">${tl}</div>
-    <div class="row" style="margin-top:16px;">
+    <div class="row" style="margin-top:16px;flex-wrap:wrap;">
       <button class="primary" onclick="compareRecall()">Compare recall: decision-time vs now</button>
+      <button onclick="runCounterfactual('${r.case_id}')">Counterfactual replay</button>
       ${d.action!=='clear'?`<button onclick="exportSAR()">Export SAR draft</button>`:''}
     </div>
+    <div id="cfArea"></div>
     <div id="compareArea"></div>`;
 }
 function exportSAR(){
@@ -397,6 +436,22 @@ async function compareRecall(){
   }catch(e){ area.innerHTML=`<div class="note err">${e.message}</div>`; }
 }
 
+async function runCounterfactual(id){
+  const area=document.getElementById('cfArea');
+  area.innerHTML='<div class="note" style="margin-top:12px">replaying against today\'s typologies…</div>';
+  try{
+    const r=await j('/api/cases/'+id+'/counterfactual');
+    const list=(arr)=>arr.map((p,i)=>`<div class="card nested"><div class="row"><span style="flex:1">${i+1}. ${p.label}</span><span class="dist">${p.distance.toFixed(3)}</span></div></div>`).join('')||'<div class="note">none</div>';
+    const changed=r.top_changed;
+    area.innerHTML=`<div class="banner" style="margin-top:16px"><b>Counterfactual replay.</b> ${r.verdict}
+      ${r.newly_ranked&&r.newly_ranked.length?`<br><span class="${changed?'err':'agree'}">New since the decision: ${r.newly_ranked.map(p=>p.label).join(', ')}</span>`:''}</div>
+      <div style="display:flex;gap:16px;margin-top:12px">
+        <div style="flex:1"><div class="note" style="text-transform:uppercase;font-size:11px;color:var(--ink);font-weight:600">Recalled at decision (AOST)</div>${list(r.then)}</div>
+        <div style="flex:1"><div class="note" style="text-transform:uppercase;font-size:11px;color:var(--ink);font-weight:600">Recalled today</div>${list(r.now)}</div>
+      </div>`;
+  }catch(e){ area.innerHTML=`<div class="note err">${e.message}</div>`; }
+}
+
 /* ================= AUDIT ================= */
 async function renderAudit(root){
   const decs = await j('/api/decisions?limit=50');
@@ -429,6 +484,13 @@ async function renderAudit(root){
       <div class="note" style="margin-bottom:10px">Fire many agents at one fresh case at once. SERIALIZABLE isolation guarantees exactly one wins.</div>
       <div class="row"><input id="raceN" value="12" style="width:80px;"/><button onclick="raceClaim()">Race agents</button></div>
       <div id="raceOut" style="margin-top:10px;"></div>
+    </div>
+    <div class="card">
+      <h3>Tamper-evident ledger</h3>
+      <div class="note" style="margin-bottom:10px">Every memory row is chained: <code>sha256(prev_hash | memory_id | kind | content)</code>.
+        Altering, reordering, or deleting any historical row breaks the chain. Verify the whole ledger now.</div>
+      <button onclick="verifyIntegrity()">Verify integrity</button>
+      <div id="intOut" style="margin-top:10px;"></div>
     </div>`;
   const chk=document.getElementById('useAost');
   chk.addEventListener('change',()=>{ document.getElementById('aostHlc').style.display=chk.checked?'block':'none'; });
@@ -441,6 +503,7 @@ async function doRecall(){
   try{
     const r=await j('/api/recall',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query,k:5,as_of_hlc})});
     out.innerHTML=`<div class="note flash">${as_of_hlc?('AS OF '+as_of_hlc):'live (now)'}</div>
+      ${sqlBlock('Memory recall',r.sql&&r.sql.memories)}
       <div style="margin:8px 0"><b class="note">Typologies</b></div>
       ${r.patterns.map(p=>`<div class="pill">${p.label} <span class="dist">${p.distance.toFixed(3)}</span></div>`).join('')}
       <div style="margin:12px 0 6px"><b class="note">Recalled memories (${r.memories.length})</b></div>
@@ -475,7 +538,7 @@ async function renderTypologies(root){
     </div>`;
 }
 
-const RENDER = { overview:renderOverview, console:renderConsole, audit:renderAudit, typologies:renderTypologies, swarm:renderSwarm };
+const RENDER = { overview:renderOverview, console:renderConsole, audit:renderAudit, typologies:renderTypologies, vectormap:renderVectorMap, feed:renderFeed, swarm:renderSwarm };
 
 /* ================= SWARM ================= */
 const SWARM_ALERTS = [
@@ -545,6 +608,89 @@ async function swarmRun(){
   });
 }
 
+async function verifyIntegrity(){
+  const out=document.getElementById('intOut'); if(!out) return;
+  out.innerHTML='<div class="note">walking the hash chain…</div>';
+  try{
+    const r=await j('/api/integrity');
+    out.innerHTML=`<div class="banner">${r.ok?'<span class="win">✓ intact</span>':'<span class="err">✗ chain broken</span>'} —
+      verified ${r.rows_verified} rows across ${r.cases_checked} cases.<br><span class="note">${r.algorithm||''}</span></div>`;
+  }catch(e){ out.innerHTML=`<div class="note err">${e.message}</div>`; }
+}
+
+/* ================= VECTOR MAP ================= */
+async function renderVectorMap(root){
+  const data = await j('/api/vectormap');
+  const pts = data.points||[];
+  if(!pts.length){ root.innerHTML='<div class="empty">No embeddings yet. Seed or triage a case first.</div>'; return; }
+  const xs=pts.map(p=>p.x), ys=pts.map(p=>p.y);
+  const minx=Math.min(...xs),maxx=Math.max(...xs),miny=Math.min(...ys),maxy=Math.max(...ys);
+  const W=960,H=520,pad=44;
+  const sx=x=>pad+((x-minx)/((maxx-minx)||1))*(W-2*pad);
+  const sy=y=>H-pad-((y-miny)/((maxy-miny)||1))*(H-2*pad);
+  const nodes=pts.map(p=>{
+    const cx=sx(p.x).toFixed(1),cy=sy(p.y).toFixed(1);
+    if(p.type==='pattern')
+      return `<g><circle class="pat" cx="${cx}" cy="${cy}" r="6"><title>${esc(p.label)} [${p.severity}]</title></circle>`
+        +`<text class="lbl" x="${(+cx+9)}" y="${(+cy+3)}">${esc((p.label||'').slice(0,22))}</text></g>`;
+    return `<circle class="mem" cx="${cx}" cy="${cy}" r="4"><title>${esc(p.kind)}: ${esc(p.label)}</title></circle>`;
+  }).join('');
+  root.innerHTML=`
+    <div class="card"><h3>Semantic memory map</h3>
+      <div class="note">${data.note} Typologies (red) are the fixed landmarks; memory rows (gray) cluster around the typologies they resemble. Nearness here is the same <code>embedding &lt;-&gt;</code> distance the agent recalls by.</div>
+      <div class="vmwrap" style="margin-top:14px">
+        <svg class="vmsvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${nodes}</svg>
+      </div>
+      <div class="vmlegend"><span><span class="dot" style="background:var(--ember)"></span>typology (${data.patterns})</span>
+        <span><span class="dot" style="background:var(--mid)"></span>memory row (${data.memories})</span>
+        <span style="margin-left:auto">projected from VECTOR(256) via server-side PCA</span></div>
+    </div>`;
+}
+
+/* ================= LIVE AUDIT FEED (CDC / SSE) ================= */
+async function renderFeed(root){
+  root.innerHTML=`
+    <div class="card"><h3><span class="livedot"></span>Live audit feed</h3>
+      <div class="note">Every decision streams here the instant it commits, over Server-Sent Events backed by an
+        incremental scan of the append-only <code>decisions</code> table (or a CockroachDB core changefeed when enabled).
+        Open the Agent swarm in another tab and watch rulings land in real time.</div>
+      <div id="feedList" style="margin-top:14px"><div class="note">connecting to the stream…</div></div>
+    </div>`;
+  const list=document.getElementById('feedList');
+  let count=0;
+  const es=new EventSource(API+'/api/stream/decisions');
+  window._sse=es;
+  es.addEventListener('ready',()=>{ if(count===0) list.innerHTML='<div class="note">stream open · waiting for the next committed decision…</div>'; });
+  es.addEventListener('decision',ev=>{
+    let d; try{ d=JSON.parse(ev.data); }catch(e){ return; }
+    if(count===0) list.innerHTML='';
+    count++;
+    const row=document.createElement('div');
+    row.className='feedrow flash';
+    row.innerHTML=`${badge(d.action)}<div style="flex:1">${esc((d.description||'').slice(0,80))}</div>`
+      +`<span class="when">hlc ${String(d.snapshot_hlc).slice(0,10)}… · ${shortTime(d.decided_at)}</span>`;
+    list.prepend(row);
+  });
+  es.addEventListener('error',()=>{ /* browser auto-reconnects */ });
+}
+
+/* ---- guided demo (scripted walkthrough, de-risks the live demo) ---- */
+async function guidedDemo(){
+  const btn=document.getElementById('demoBtn'); if(btn.disabled) return;
+  btn.disabled=true; const orig=btn.textContent; btn.textContent='Demo running…';
+  const step=async (msg,fn,wait=2600)=>{ toast(msg); try{await fn();}catch(e){} await new Promise(r=>setTimeout(r,wait)); };
+  try{
+    await step('1/6 · Overview: one CockroachDB store behind it all', async()=>{ location.hash='overview'; });
+    await step('2/6 · Semantic memory map (VECTOR index)', async()=>{ location.hash='vectormap'; }, 3200);
+    await step('3/6 · Triage console: replay a decision', async()=>{ selected=await firstDecided(); location.hash='console'; }, 2800);
+    await step('4/6 · Audit: verify the tamper-evident ledger', async()=>{ location.hash='audit'; await new Promise(r=>setTimeout(r,700)); await verifyIntegrity(); }, 3200);
+    await step('5/6 · Concurrency: 12 agents race, one winner', async()=>{ await raceClaim(); }, 3400);
+    await step('6/6 · Live audit feed streams every commit', async()=>{ location.hash='feed'; }, 2600);
+    toast('Guided demo complete');
+  }catch(e){ toast('Demo step failed: '+e.message); }
+  btn.disabled=false; btn.textContent=orig;
+}
+
 /* ---- command palette (semantic search over the ledger) ---- */
 let palTimer=null, palResults=[];
 function openPalette(){ const p=document.getElementById('palette'); p.classList.add('show');
@@ -566,7 +712,9 @@ function paletteOpen(id){ selected=id; closePalette();
 /* ---- system status ---- */
 async function loadHealth(){ const el=document.getElementById('status'); if(!el) return;
   try{ const h=await j('/api/health');
-    el.innerHTML=`<span class="dot"></span> ${h.cluster_region} · ${h.db_latency_ms} ms · ${h.model.split('.').pop()}`;
+    const br=h.bedrock||{}; const bad=(br.reachable===false)?' bad':'';
+    const brLbl = br.reachable===false?' · bedrock down':(br.reachable?' · bedrock ok':'');
+    el.innerHTML=`<span class="dot${bad}"></span> ${h.cluster_region} · ${h.db_latency_ms} ms · ${h.model.split('.').pop()}${brLbl}`;
   }catch(e){ el.innerHTML='<span class="dot bad"></span> offline'; } }
 
 /* ---- keyboard ---- */

@@ -48,14 +48,14 @@ _DECISION_TOOL = {
 
 def _decide(prompt: str, model_id: str | None = None) -> dict:
     """Ask the model for a decision via forced tool-use (guaranteed structured output)."""
-    resp = _bedrock.converse(
+    resp = config.invoke_with_retry(lambda: _bedrock.converse(
         modelId=model_id or config.BEDROCK_MODEL_ID,
         system=[{"text": _SYSTEM}],
         messages=[{"role": "user", "content": [{"text": prompt}]}],
         inferenceConfig={"maxTokens": 800, "temperature": 0.2},
         toolConfig={"tools": [_DECISION_TOOL],
                     "toolChoice": {"tool": {"name": "record_decision"}}},
-    )
+    ))
     for block in resp["output"]["message"]["content"]:
         if "toolUse" in block:
             d = block["toolUse"]["input"]
@@ -72,7 +72,8 @@ def _decide(prompt: str, model_id: str | None = None) -> dict:
             "rationale": "Model returned no structured decision; escalating for human review."}
 
 
-def _build_prompt(case: dict, patterns: list[dict], prior: list[dict]) -> str:
+def _build_prompt(case: dict, patterns: list[dict], prior: list[dict],
+                  precedents: list[dict]) -> str:
     lines = [f"ALERT: {case['description']}"]
     if case.get("amount") is not None:
         lines.append(f"Amount: {case['amount']} {case.get('currency', 'USD')}")
@@ -80,6 +81,11 @@ def _build_prompt(case: dict, patterns: list[dict], prior: list[dict]) -> str:
     for p in patterns:
         lines.append(f"  - [{p['severity']}] {p['label']}: {p['description']} "
                      f"(distance {p['distance']:.3f})")
+    if precedents:
+        lines.append("\nYour prior decisions on similar cases (memory compounds, decide consistently):")
+        for pc in precedents:
+            lines.append(f"  - you {pc['action'].upper()}ED a similar case (distance {pc['distance']:.3f}): "
+                         f"{pc['description'][:120]}")
     if prior:
         lines.append("\nRecalled prior case memories:")
         for r in prior:
@@ -116,15 +122,22 @@ def _recall_decide_record(case: dict, agent_id: str, recovered: bool = False) ->
     query = case["description"]
     patterns = mem.recall_patterns(query, k=3)
     prior = mem.recall_memory(query, k=4, exclude_case=case_id)
+    precedents = mem.recall_prior_decisions(query, k=3, exclude_case=case_id)
     recalled_ids = [p["pattern_id"] for p in patterns] + [r["memory_id"] for r in prior]
 
-    mem.write_memory(agent_id, "recall",
-                     "Recalled " + "; ".join(p["label"] for p in patterns) if patterns
-                     else "No matching typologies recalled.",
+    # memory compounds: name the typologies AND cite prior decisions on similar cases,
+    # written into the append-only ledger so the compounding is visible on replay.
+    typ_line = ("Recalled " + "; ".join(p["label"] for p in patterns)) if patterns \
+        else "No matching typologies recalled."
+    prec_line = ""
+    if precedents:
+        prec_line = " | Precedents: " + "; ".join(
+            f"{pc['action']}ed a similar case (dist {pc['distance']:.3f})" for pc in precedents)
+    mem.write_memory(agent_id, "recall", typ_line + prec_line,
                      case_id=case_id,
-                     meta={"patterns": patterns, "prior": prior})
+                     meta={"patterns": patterns, "prior": prior, "precedents": precedents})
 
-    decision = _decide(_build_prompt(case, patterns, prior))
+    decision = _decide(_build_prompt(case, patterns, prior, precedents))
 
     mem.write_memory(agent_id, "rationale", decision["rationale"], case_id=case_id)
     mem.write_memory(agent_id, "decision",
@@ -147,7 +160,8 @@ def _recall_decide_record(case: dict, agent_id: str, recovered: bool = False) ->
     return {"case_id": case_id, "agent_id": agent_id, "decision_id": did,
             "action": decision["action"], "confidence": decision.get("confidence"),
             "rationale": decision["rationale"], "snapshot_hlc": snapshot_hlc,
-            "recovered": recovered, "recalled": {"patterns": patterns, "prior": prior}}
+            "recovered": recovered,
+            "recalled": {"patterns": patterns, "prior": prior, "precedents": precedents}}
 
 
 def resume_triage(case_id: str, agent_id: str | None = None) -> dict:

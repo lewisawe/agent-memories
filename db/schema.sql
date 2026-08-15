@@ -47,8 +47,14 @@ CREATE TABLE IF NOT EXISTS agent_memory (
     content     STRING NOT NULL,
     embedding   VECTOR(256) NOT NULL,
     meta        JSONB NOT NULL DEFAULT '{}'::JSONB,
+    prev_hash   STRING,                               -- tamper-evident chain: hash of the prior row
+    row_hash    STRING,                               -- sha256(prev_hash | memory_id | kind | content)
     ts          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Backfill columns for clusters created before the hash chain existed.
+ALTER TABLE agent_memory ADD COLUMN IF NOT EXISTS prev_hash STRING;
+ALTER TABLE agent_memory ADD COLUMN IF NOT EXISTS row_hash STRING;
 
 -- APPEND-ONLY decision records. snapshot_hlc is the cluster logical timestamp captured
 -- at decision time; replaying AS OF SYSTEM TIME snapshot_hlc reconstructs exactly what
