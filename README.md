@@ -66,6 +66,21 @@ Built on top of the ledger, each visible in the product console:
 - **Query transparency.** A toggle reveals the exact CockroachDB SQL (the `embedding <->`
   recall and the `AS OF SYSTEM TIME` replay) behind each panel.
 
+### Also in the console
+
+- **Agent swarm.** Launch a fleet of agents against a batch of fresh alerts at once. Each
+  claims its own case in a serializable transaction and triages independently, shown on a
+  live board, so you can watch concurrent memory stay consistent with no double-processing.
+- **SAR draft export.** Turn a flagged or escalated decision into a downloadable Suspicious
+  Activity Report carrying its full memory trail and the replay snapshot HLC.
+- **Command palette (⌘K).** Semantic search across the whole memory ledger to jump to any
+  case, powered by the same `embedding <->` vector recall.
+- **Guided demo mode.** A one-button scripted walkthrough (overview → vector map → replay →
+  integrity → concurrency race → live feed) that de-risks the live demo.
+- **Resilient by default.** Bedrock calls retry with exponential backoff on throttling, and
+  the health check probes both the database and Bedrock so the status pill flags an outage
+  before a decision fails.
+
 ## CockroachDB tools used (2 of the required tools)
 
 - **Distributed Vector Indexing.** `known_patterns.embedding` and `agent_memory.embedding`

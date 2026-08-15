@@ -100,6 +100,8 @@
     <span class="tag">Amazon Bedrock · Nova Pro + Titan</span>
     <span class="tag">AWS Lambda</span>
     <span class="tag">AS OF SYSTEM TIME replay</span>
+    <span class="tag">Tamper-evident hash chain</span>
+    <span class="tag">Real-time audit feed</span>
   </div>
 </div></header>
 
@@ -131,9 +133,16 @@
 <section id="features"><div class="wrap">
   <div class="eyebrow">Features &amp; capabilities</div>
   <h2>What you can do in the console.</h2>
+  <p class="sub" style="margin-top:8px">Plus a ⌘K semantic command palette, a query-transparency toggle that reveals the exact CockroachDB SQL behind each panel, and a one-button guided demo.</p>
   <div class="grid g3" style="margin-top:24px">
     <div class="card"><h3>Time-travel replay</h3><p>Reconstruct the exact memory and semantic recall at any past decision, in one SQL statement. See it side-by-side with what the ledger holds now.</p></div>
+    <div class="card"><h3>Memory that compounds</h3><p>On each alert the agent recalls its own prior rulings on similar cases and cites them, so repeated patterns get consistent treatment. The precedents show up on replay.</p></div>
+    <div class="card"><h3>Tamper-evident ledger</h3><p>Every memory row is hash-chained, <code>sha256(prev_hash | id | kind | content)</code>. One click proves no row was altered, reordered, or deleted.</p></div>
+    <div class="card"><h3>Counterfactual replay</h3><p>Would a typology added after the decision change the outcome? Compare recall at the decision snapshot against today's, without mutating history.</p></div>
+    <div class="card"><h3>Semantic memory map</h3><p>Server-side PCA over the <code>VECTOR(256)</code> embeddings projects typologies and memories to 2D, so you can see the clusters the agent recalls by.</p></div>
+    <div class="card"><h3>Live audit feed</h3><p>Committed decisions stream to an auditor in real time over SSE, backed by the append-only <code>decisions</code> table (or a CockroachDB core changefeed).</p></div>
     <div class="card"><h3>Serializable coordination</h3><p>Race many agents at one case; exactly one wins. No duplicate suspicious-activity report is ever filed.</p></div>
+    <div class="card"><h3>Agent swarm</h3><p>Launch a fleet of agents against a batch of fresh alerts at once and watch concurrent memory stay consistent on a live board, no double-processing.</p></div>
     <div class="card"><h3>Durable memory</h3><p>An agent can crash mid-task; its partial memory survives and a second agent resumes to exactly one decision.</p></div>
     <div class="card"><h3>Distributed vector recall</h3><p>Typologies and prior cases are <code>VECTOR(256)</code> columns with vector indexes, recalled by similarity during triage.</p></div>
     <div class="card"><h3>MCP audit path</h3><p>A compliance auditor queries the same ledger in natural language through the CockroachDB Cloud Managed MCP Server, read-only.</p></div>
