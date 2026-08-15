@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Ledger · Fraud Triage Black Box</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23e7000b'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -180,6 +181,12 @@
   .livedot { width:8px; height:8px; border-radius:50%; background:var(--ember); display:inline-block;
              margin-right:6px; animation:pulse 1.4s infinite; }
   @keyframes pulse { 0%{opacity:.3} 50%{opacity:1} 100%{opacity:.3} }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration:.001ms !important; animation-iteration-count:1 !important;
+                             transition-duration:.001ms !important; scroll-behavior:auto !important; }
+    .skel { background:var(--surface-alt); }
+  }
 </style>
 </head>
 <body>
@@ -209,8 +216,8 @@
         <div class="title" id="viewTitle">Overview</div>
         <div class="crumb" id="viewCrumb">Ledger / Overview</div>
       </div>
-      <div class="status" id="status" title="cluster health"><span class="dot"></span> connecting…</div>
-      <div class="search" onclick="openPalette()">Search cases, decisions… <span class="kbd">⌘K</span></div>
+      <div class="status" id="status" title="cluster health" role="status" aria-label="cluster health"><span class="dot"></span> connecting…</div>
+      <div class="search" onclick="openPalette()" role="button" tabindex="0" aria-label="Search cases and decisions (command K)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openPalette();}">Search cases, decisions… <span class="kbd">⌘K</span></div>
       <label class="status" style="cursor:pointer" title="Reveal the exact CockroachDB SQL behind each panel"><input type="checkbox" id="sqlToggle" style="width:auto;margin:0" onchange="window.SHOWSQL=this.checked;toast(this.checked?'Showing executed SQL':'SQL hidden')"> SQL</label>
       <button id="demoBtn" onclick="guidedDemo()">▶ Guided demo</button>
       <button class="primary" onclick="go('console')">New alert</button>
@@ -229,7 +236,11 @@
 
 <script>
 const API = location.origin;
-let selected = null, lastHlc = null, currentCase = null, statsCache = null, lastReplay = null;
+let selected = null, lastHlc = null, currentCase = null, statsCache = null, lastReplay = null, warmed = false;
+async function warmPath(){
+  try{ await j('/api/warm',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}); }
+  catch(e){} finally{ warmed=true; const h=document.getElementById('warmHint'); if(h) h.remove(); }
+}
 
 /* ---- tiny helpers ---- */
 async function j(url, opts){ const r = await fetch(API+url, opts); if(!r.ok) throw new Error((await r.json()).detail||r.status); return r.json(); }
@@ -250,7 +261,12 @@ const ICON = {
   feed:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5"/></svg>',
   link:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg>',
 };
-for(const k in ICON){ const el=document.getElementById('i-'+k); if(el) el.innerHTML=ICON[k]; }
+for(const k in ICON){ const el=document.getElementById('i-'+k); if(el){ el.innerHTML=ICON[k]; el.setAttribute('aria-hidden','true'); } }
+document.querySelectorAll('.navitem').forEach(n=>{
+  const label=(n.querySelector('span:last-child')||{}).textContent||'';
+  n.setAttribute('role','link'); n.setAttribute('tabindex','0'); n.setAttribute('aria-label',label);
+  n.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); n.click(); } });
+});
 
 /* ---- router ---- */
 const META = {
@@ -269,6 +285,7 @@ async function route(){
   const view = META[v]?v:'overview';
   document.getElementById('viewTitle').textContent = META[view][0];
   document.getElementById('viewCrumb').textContent = META[view][1];
+  document.title = META[view][0] + ' · Ledger';
   document.querySelectorAll('.navitem').forEach(n=>n.classList.toggle('active', n.dataset.view===view));
   const content = document.getElementById('content');
   content.className = 'content' + (view==='console'?' split':'');
@@ -358,7 +375,7 @@ async function openCase(id){
     <h2>Case detail</h2>
     <div class="card"><div class="desc">${c.description}</div>
       <div class="meta">${money(c.amount)} ${c.currency||''}<span style="margin-left:auto">${c.status}</span></div></div>
-    ${c.status!=='decided'?`<button class="primary" id="triageBtn" onclick="runTriage('${id}')">Run triage agent</button>`:''}
+    ${c.status!=='decided'?`<button class="primary" id="triageBtn" onclick="runTriage('${id}')">Run triage agent</button>${!warmed?`<div id="warmHint" class="note" style="margin-top:8px">Warming the model path… the first triage may take a few seconds.</div>`:''}`:''}
     <div id="replayArea"></div>`;
   if(replay) renderReplay(replay);
 }
@@ -530,12 +547,41 @@ async function raceClaim(){
 async function renderTypologies(root){
   const ps = await j('/api/patterns');
   root.innerHTML = `
-    <div class="card"><h3>Known typologies (institutional memory)</h3>
-      <div class="note">Each typology is embedded as a VECTOR(256) in CockroachDB and recalled by similarity during triage.</div></div>
+    <div class="grid2" style="align-items:start">
+      <div class="card"><h3>Known typologies (institutional memory)</h3>
+        <div class="note">Each typology is embedded as a VECTOR(256) in CockroachDB and recalled by similarity during triage.</div></div>
+      <div class="card"><h3>Add a typology</h3>
+        <div class="note" style="margin-bottom:10px">Adds a new landmark to institutional memory. Add one that matches an
+          already-decided case, then run <b>Counterfactual replay</b> on that case to see how a typology learned
+          <i>after</i> the fact would change what the agent recalls.</div>
+        <input id="patLabel" placeholder="label, e.g. Structured wires to new offshore payee" style="margin-bottom:8px"/>
+        <textarea id="patDesc" rows="2" placeholder="description the agent recalls against" style="margin-bottom:8px"></textarea>
+        <div class="row">
+          <select id="patSev" style="width:auto;background:var(--canvas);border:1px solid transparent;border-radius:18px;padding:9px 12px;">
+            <option value="high">high</option><option value="medium">medium</option><option value="low">low</option>
+          </select>
+          <button class="primary" style="margin-left:auto" onclick="addTypology()">Add typology</button>
+        </div>
+        <div id="patOut" class="note" style="margin-top:8px"></div>
+      </div>
+    </div>
     <div class="grid3">
-      ${ps.map(p=>`<div class="card"><div class="row" style="margin-bottom:6px"><h3 style="margin:0;flex:1">${p.label}</h3>${badge(p.severity)}</div>
-        <div class="note">${p.description}</div></div>`).join('')}
+      ${ps.map(p=>`<div class="card"><div class="row" style="margin-bottom:6px"><h3 style="margin:0;flex:1">${esc(p.label)}</h3>${badge(p.severity)}</div>
+        <div class="note">${esc(p.description)}</div></div>`).join('')}
     </div>`;
+}
+async function addTypology(){
+  const label=document.getElementById('patLabel').value.trim();
+  const description=document.getElementById('patDesc').value.trim();
+  const severity=document.getElementById('patSev').value;
+  const out=document.getElementById('patOut');
+  if(!label||!description){ out.innerHTML='<span class="err">label and description are required</span>'; return; }
+  out.textContent='embedding + writing to CockroachDB…';
+  try{
+    await j('/api/patterns',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({label,description,severity})});
+    await getStats(); toast('Typology added — try a counterfactual replay now'); route();
+  }catch(e){ out.innerHTML=`<span class="err">${e.message}</span>`; }
 }
 
 const RENDER = { overview:renderOverview, console:renderConsole, audit:renderAudit, typologies:renderTypologies, vectormap:renderVectorMap, feed:renderFeed, swarm:renderSwarm };
@@ -628,22 +674,27 @@ async function renderVectorMap(root){
   const W=960,H=520,pad=44;
   const sx=x=>pad+((x-minx)/((maxx-minx)||1))*(W-2*pad);
   const sy=y=>H-pad-((y-miny)/((maxy-miny)||1))*(H-2*pad);
+  const KMAP={observation:'#a3a3a3',recall:'#737373',rationale:'#525252',decision:'#0a0a0a'};
   const nodes=pts.map(p=>{
     const cx=sx(p.x).toFixed(1),cy=sy(p.y).toFixed(1);
     if(p.type==='pattern')
       return `<g><circle class="pat" cx="${cx}" cy="${cy}" r="6"><title>${esc(p.label)} [${p.severity}]</title></circle>`
         +`<text class="lbl" x="${(+cx+9)}" y="${(+cy+3)}">${esc((p.label||'').slice(0,22))}</text></g>`;
-    return `<circle class="mem" cx="${cx}" cy="${cy}" r="4"><title>${esc(p.kind)}: ${esc(p.label)}</title></circle>`;
+    const fill=KMAP[p.kind]||'#737373';
+    return `<circle class="mem" cx="${cx}" cy="${cy}" r="4" style="fill:${fill}"><title>${esc(p.kind)}: ${esc(p.label)}</title></circle>`;
   }).join('');
   root.innerHTML=`
     <div class="card"><h3>Semantic memory map</h3>
-      <div class="note">${data.note} Typologies (red) are the fixed landmarks; memory rows (gray) cluster around the typologies they resemble. Nearness here is the same <code>embedding &lt;-&gt;</code> distance the agent recalls by.</div>
+      <div class="note">${data.note} Typologies (red) are the fixed landmarks; memory rows cluster around the typologies they resemble. Nearness here is the same <code>embedding &lt;-&gt;</code> distance the agent recalls by.</div>
       <div class="vmwrap" style="margin-top:14px">
-        <svg class="vmsvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${nodes}</svg>
+        <svg class="vmsvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="2D PCA projection of typology and memory embeddings">${nodes}</svg>
       </div>
       <div class="vmlegend"><span><span class="dot" style="background:var(--ember)"></span>typology (${data.patterns})</span>
-        <span><span class="dot" style="background:var(--mid)"></span>memory row (${data.memories})</span>
-        <span style="margin-left:auto">projected from VECTOR(256) via server-side PCA</span></div>
+        <span><span class="dot" style="background:${KMAP.observation}"></span>observation</span>
+        <span><span class="dot" style="background:${KMAP.recall}"></span>recall</span>
+        <span><span class="dot" style="background:${KMAP.rationale}"></span>rationale</span>
+        <span><span class="dot" style="background:${KMAP.decision}"></span>decision</span>
+        <span style="margin-left:auto">${data.memories} memory rows · PCA over VECTOR(256)</span></div>
     </div>`;
 }
 
@@ -726,6 +777,7 @@ document.addEventListener('keydown',e=>{
 
 /* boot */
 route();
+warmPath();
 loadHealth(); setInterval(loadHealth, 15000);
 setInterval(async()=>{ try{ await getStats(); if((location.hash.replace('#','')||'overview')==='overview') route(); }catch(e){} }, 15000);
 </script>

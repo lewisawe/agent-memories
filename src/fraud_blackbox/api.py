@@ -98,6 +98,12 @@ class RecallReq(BaseModel):
     as_of_hlc: str | None = Field(default=None, max_length=64)
 
 
+class NewPattern(BaseModel):
+    label: str = Field(min_length=1, max_length=120)
+    description: str = Field(min_length=1, max_length=1000)
+    severity: str = Field(default="high", pattern="^(low|medium|high)$")
+
+
 _bedrock_health_cache = {"ts": 0.0, "value": None}
 
 
@@ -193,6 +199,24 @@ def patterns():
         ).fetchall()
     return [{"pattern_id": str(r[0]), "label": r[1], "description": r[2], "severity": r[3]}
             for r in rows]
+
+
+@app.post("/api/patterns")
+def create_pattern(body: NewPattern):
+    """Add a known typology at runtime. Newly added typologies are what a counterfactual
+    replay compares against, so this is what lets a past decision's replay actually flip."""
+    pid = mem.add_known_pattern(body.label, body.description, body.severity)
+    return {"pattern_id": pid}
+
+
+@app.post("/api/warm")
+def warm():
+    """Warm the DB pool and the Bedrock embedding path so the first real triage is fast.
+
+    Called from the console on load to hide cold-start latency during a live demo.
+    """
+    result = {"db_latency_ms": db.db_latency_ms(), "bedrock": _bedrock_reachable()}
+    return result
 
 
 @app.get("/api/decisions")

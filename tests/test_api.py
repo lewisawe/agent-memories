@@ -120,3 +120,20 @@ def test_vectormap(monkeypatch):
                                                  "patterns": 1, "memories": 0})
     r = client.get("/api/vectormap")
     assert r.status_code == 200 and r.json()["points"][0]["type"] == "pattern"
+
+
+def test_create_pattern(monkeypatch):
+    monkeypatch.setattr(mem, "add_known_pattern", lambda *a, **k: "pat-1")
+    r = client.post("/api/patterns", json={"label": "Layering via crypto",
+                                           "description": "rapid in-out through a mixer", "severity": "high"})
+    assert r.status_code == 200 and r.json()["pattern_id"] == "pat-1"
+
+
+def test_create_pattern_rejects_bad_severity():
+    r = client.post("/api/patterns", json={"label": "x", "description": "y", "severity": "critical"})
+    assert r.status_code == 422
+
+
+def test_create_pattern_rejects_blank_label():
+    r = client.post("/api/patterns", json={"label": "", "description": "y"})
+    assert r.status_code == 422

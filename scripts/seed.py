@@ -36,6 +36,7 @@ CASES = [
     ("Monthly $14.99 streaming subscription charge to an established merchant.", 14.99),
     ("Wholesale customer paid a $47,000 invoice matching prior order history and contract terms.", 47000),
     ("Wire of $9,750 to a family member abroad; customer has sent similar remittances for years.", 9750),
+    ("Customer split $28,000 into four wires of ~$7,000 each to a newly added offshore payee.", 28000),
 ]
 
 
