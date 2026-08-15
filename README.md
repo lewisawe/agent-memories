@@ -163,4 +163,6 @@ This is a hackathon demo. Two deliberate simplifications you would change for pr
   Use AWS Secrets Manager and a KMS key instead.
 
 The MCP auditor path is read-only by default, the AOST timestamp is validated before it is
-used in a query, and the agent's decision output is constrained by a tool schema.
+used in a query, and the agent's decision output is constrained by a tool schema. The public
+API also validates and bounds all input, sets standard security headers (CSP, HSTS, nosniff,
+frame options), and applies a best-effort per-IP rate limit.

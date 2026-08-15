@@ -6,11 +6,12 @@ Endpoints back the dashboard: case feed, triage, time-travel replay, and live re
 import logging
 import os
 import time
+from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -26,14 +27,50 @@ app = FastAPI(title="Fraud Triage Black Box",
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
+_RATE_MAX = 120           # requests
+_RATE_WINDOW = 60.0       # seconds, per client IP (best-effort, per instance)
+_hits: dict[str, deque] = defaultdict(deque)
+
+_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Content-Security-Policy": (
+        "default-src 'self'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src https://fonts.gstatic.com; "
+        "script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:"
+    ),
+}
+
+
+def _rate_limited(ip: str) -> bool:
+    now = time.time()
+    dq = _hits[ip]
+    while dq and dq[0] <= now - _RATE_WINDOW:
+        dq.popleft()
+    if len(dq) >= _RATE_MAX:
+        return True
+    dq.append(now)
+    return False
+
+
 @app.middleware("http")
-async def log_requests(request: Request, call_next):
+async def guard_and_log(request: Request, call_next):
     started = time.perf_counter()
+    # best-effort rate limit on state-changing API calls (endpoint is unauthenticated)
+    if request.method == "POST" and request.url.path.startswith("/api/"):
+        ip = request.client.host if request.client else "unknown"
+        if _rate_limited(ip):
+            return JSONResponse({"detail": "rate limit exceeded"}, status_code=429,
+                                headers=_SECURITY_HEADERS)
     response = await call_next(request)
-    dur_ms = (time.perf_counter() - started) * 1000
+    for k, v in _SECURITY_HEADERS.items():
+        response.headers.setdefault(k, v)
     if request.url.path.startswith("/api/"):
         logger.info("%s %s -> %s %.0fms", request.method, request.url.path,
-                    response.status_code, dur_ms)
+                    response.status_code, (time.perf_counter() - started) * 1000)
     return response
 
 _here = Path(__file__).resolve()

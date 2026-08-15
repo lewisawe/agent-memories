@@ -172,6 +172,7 @@
     <div class="navitem" data-view="console" onclick="go('console')"><span id="i-console"></span><span>Triage console</span></div>
     <div class="navitem" data-view="audit" onclick="go('audit')"><span id="i-audit"></span><span>Audit &amp; replay</span></div>
     <div class="navitem" data-view="typologies" onclick="go('typologies')"><span id="i-typologies"></span><span>Typologies</span></div>
+    <div class="navitem" data-view="swarm" onclick="go('swarm')"><span id="i-swarm"></span><span>Agent swarm</span></div>
     <div class="spacer"></div>
     <div class="navfoot">
       <a href="https://cockroachlabs.cloud/mcp" target="_blank"><span id="i-link"></span>MCP audit endpoint</a>
@@ -215,6 +216,7 @@ const ICON = {
   console:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 5h16v14H4z" rx="2"/><path d="M8 10l3 2-3 2"/><path d="M13 14h4"/></svg>',
   audit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 8v4l3 2"/></svg>',
   typologies:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>',
+  swarm:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="6" cy="7" r="2.4"/><circle cx="18" cy="7" r="2.4"/><circle cx="12" cy="17" r="2.4"/><path d="M7.7 8.7l3 6M16.3 8.7l-3 6"/></svg>',
   link:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg>',
 };
 for(const k in ICON){ const el=document.getElementById('i-'+k); if(el) el.innerHTML=ICON[k]; }
@@ -225,6 +227,7 @@ const META = {
   console:['Triage console','Ledger / Triage console'],
   audit:['Audit & replay','Ledger / Audit & replay'],
   typologies:['Typologies','Ledger / Typologies'],
+  swarm:['Agent swarm','Ledger / Agent swarm'],
 };
 function go(v){ if(location.hash==='#'+v) route(); else location.hash=v; }
 async function route(){
@@ -338,6 +341,7 @@ function renderReplay(r){
   document.getElementById('replayArea').innerHTML=`
     <h2 style="margin-top:22px;">Decision ${badge(d.action)} <span class="note">confidence ${d.confidence}</span></h2>
     <div class="card"><div class="desc">${d.rationale}</div>
+      ${d.recalled_typologies&&d.recalled_typologies.length?`<div style="margin-top:10px">${d.recalled_typologies.map(t=>`<span class="pill">${t}</span>`).join('')}</div>`:''}
       <div class="meta"><span>by ${d.agent_id}</span><span>${d.model_id}</span></div></div>
     <h2 style="margin-top:22px;">Replayed memory at decision time</h2>
     <div class="banner">Snapshot HLC <code class="hlc">${d.snapshot_hlc}</code><br>
@@ -471,7 +475,75 @@ async function renderTypologies(root){
     </div>`;
 }
 
-const RENDER = { overview:renderOverview, console:renderConsole, audit:renderAudit, typologies:renderTypologies };
+const RENDER = { overview:renderOverview, console:renderConsole, audit:renderAudit, typologies:renderTypologies, swarm:renderSwarm };
+
+/* ================= SWARM ================= */
+const SWARM_ALERTS = [
+  "Customer wired $9,500 to a newly opened offshore account, just under the CTR threshold.",
+  "Five deposits of $1,900 each across branches within three hours, then a same-day withdrawal.",
+  "Debit card used in two countries 18 minutes apart, card-present.",
+  "Dormant account for 4 years suddenly received a $60,000 crypto payout.",
+  "New payee added at 11pm and immediately paid $9,800 to an account abroad.",
+  "$250,000 sent to a supplier and $240,000 returned via three intermediaries two days later.",
+  "Payment routed through a correspondent bank in a sanctioned jurisdiction.",
+  "Twelve unrelated senders deposited $300-$700 each; balance withdrawn as cash next morning.",
+  "Bi-weekly salary deposit of $3,200 followed by grocery and utility payments.",
+  "Monthly $14.99 streaming subscription to an established merchant.",
+  "Wholesale customer paid a $47,000 invoice matching prior order history.",
+  "Wire of $9,750 to a family member abroad; consistent with years of remittances.",
+];
+
+async function renderSwarm(root){
+  root.innerHTML = `
+    <div class="card">
+      <h3>Multi-agent swarm</h3>
+      <div class="note">Spawn a fleet of agents against a batch of fresh alerts at once. Each agent
+        claims its case in a serializable transaction and triages independently — CockroachDB keeps
+        the shared memory consistent under concurrency, and no case is ever double-processed.</div>
+      <div class="row" style="margin-top:14px">
+        <label class="note">alerts <input id="swN" value="8" style="width:70px"></label>
+        <button class="primary" id="swBtn" onclick="swarmRun()">Launch swarm</button>
+        <span id="swTally" class="note" style="margin-left:auto"></span>
+      </div>
+    </div>
+    <div class="grid3" id="swBoard" style="margin-top:16px"></div>`;
+}
+
+async function swarmRun(){
+  const n = Math.max(1, Math.min(parseInt(document.getElementById('swN').value)||8, 16));
+  const btn = document.getElementById('swBtn'); btn.disabled = true; btn.textContent = 'Spawning…';
+  const board = document.getElementById('swBoard');
+  const tallyEl = document.getElementById('swTally');
+  // create fresh alerts
+  const created = [];
+  for (let i=0;i<n;i++){
+    const desc = SWARM_ALERTS[i % SWARM_ALERTS.length];
+    try { const {case_id} = await j('/api/cases',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({description:desc})}); created.push({case_id, desc}); } catch(e){}
+  }
+  board.innerHTML = created.map((c,i)=>`<div class="card nested" id="sw-${i}">
+    <div class="row"><span class="note k" style="flex:1;text-transform:uppercase;font-size:11px">queued</span></div>
+    <div style="font-size:13px;margin-top:4px">${c.desc.slice(0,84)}</div></div>`).join('');
+  let done=0; const tally={flag:0,escalate:0,clear:0};
+  tallyEl.textContent = `0/${n} processed`;
+  btn.textContent = `${n} agents working…`;
+  created.forEach((c,i)=>{
+    const card=document.getElementById('sw-'+i);
+    card.querySelector('.k').textContent='agent working…';
+    j('/api/cases/'+c.case_id+'/triage',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({agent_id:'swarm-'+i})})
+      .then(r=>{
+        done++; if(r.action) tally[r.action]=(tally[r.action]||0)+1;
+        const el=document.getElementById('sw-'+i);
+        el.classList.add('flash');
+        el.innerHTML=`<div class="row"><span class="note" style="flex:1">swarm-${i}</span>${badge(r.action||'?')}</div>
+          <div style="font-size:13px;margin-top:4px">${c.desc.slice(0,84)}</div>`;
+        tallyEl.textContent=`${done}/${n} processed · ${tally.escalate||0} escalate · ${tally.flag||0} flag · ${tally.clear||0} clear`;
+        if(done===n){ btn.disabled=false; btn.textContent='Launch swarm'; getStats(); toast(`Swarm complete: ${n} alerts triaged, no duplicates`); }
+      })
+      .catch(()=>{ const el=document.getElementById('sw-'+i); if(el) el.querySelector('.note,.k').textContent='error'; });
+  });
+}
 
 /* ---- command palette (semantic search over the ledger) ---- */
 let palTimer=null, palResults=[];

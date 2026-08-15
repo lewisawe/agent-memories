@@ -108,6 +108,16 @@ def replay_case(case_id: str) -> dict:
         }
         hlc = _valid_hlc(decision["snapshot_hlc"])
 
+        # resolve which recalled ids were known typologies, for display
+        rids = decision["recalled_ids"] or []
+        if rids:
+            labs = conn.execute(
+                "SELECT label FROM known_patterns WHERE pattern_id::string = ANY(%s)", (rids,)
+            ).fetchall()
+            decision["recalled_typologies"] = [r[0] for r in labs]
+        else:
+            decision["recalled_typologies"] = []
+
         # durable reconstruction from the append-only ledger
         ledger = conn.execute(
             "SELECT memory_id, kind, content, ts FROM agent_memory "
