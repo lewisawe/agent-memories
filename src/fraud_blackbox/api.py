@@ -160,10 +160,15 @@ def recall(body: RecallReq):
             "memories": mem.recall_memory(body.query, k=body.k, as_of_hlc=body.as_of_hlc)}
 
 
-# ---- static dashboard ----
-if WEB_DIR.exists():
+# ---- static: landing page at /, product console at /app ----
+if WEB_DIR is not None:
     @app.get("/")
-    def index():
+    def landing():
+        page = WEB_DIR / "landing.html"
+        return FileResponse(page if page.exists() else WEB_DIR / "index.html")
+
+    @app.get("/app")
+    def console():
         return FileResponse(WEB_DIR / "index.html")
 
     app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")

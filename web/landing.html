@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ledger — Fraud Triage Black Box on CockroachDB</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --canvas:#f5f5f5;--paper:#fff;--surface-alt:#fafafa;--ink:#0a0a0a;--ink-soft:#171717;
+    --mid:#737373;--hairline:#e5e5e5;--ember:#e7000b;
+    --shadow:0 0 0 1px rgba(23,23,23,.05),0 1px 3px rgba(0,0,0,.1),0 1px 2px -1px rgba(0,0,0,.1);
+    --font:'Geist',ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,sans-serif;
+    --mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:var(--font);background:var(--canvas);color:var(--ink);
+       font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;font-feature-settings:"ss01" on,"cv11" on;}
+  a{color:var(--ink);text-decoration:none;}
+  code{font-family:var(--mono);font-size:12.5px;background:var(--surface-alt);border:1px solid var(--hairline);
+       border-radius:6px;padding:1px 5px;}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px;}
+
+  nav{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.8);backdrop-filter:blur(8px);
+      border-bottom:1px solid var(--hairline);}
+  nav .inner{max-width:1080px;margin:0 auto;padding:14px 24px;display:flex;align-items:center;gap:20px;}
+  .brand{display:flex;gap:10px;align-items:center;font-weight:600;letter-spacing:-.02em;}
+  .brand .mark{width:20px;height:20px;border-radius:6px;background:var(--ember);}
+  nav .links{display:flex;gap:22px;margin-left:12px;}
+  nav .links a{color:var(--mid);font-size:14px;font-weight:500;}
+  nav .links a:hover{color:var(--ink);}
+  .spacer{flex:1;}
+  .btn{display:inline-flex;align-items:center;gap:8px;font-weight:500;font-size:14px;
+       border:1px solid var(--hairline);background:transparent;color:var(--ink);
+       padding:9px 16px;border-radius:18px;cursor:pointer;transition:.12s;}
+  .btn:hover{background:var(--surface-alt);}
+  .btn.primary{background:var(--ink);color:#fafafa;border-color:var(--ink);}
+  .btn.primary:hover{background:var(--ink-soft);}
+
+  section{padding:56px 0;border-bottom:1px solid var(--hairline);}
+  .eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mid);font-weight:600;margin-bottom:14px;}
+  h1{font-size:48px;line-height:1.05;letter-spacing:-.03em;font-weight:600;margin:0 0 18px;}
+  h2{font-size:30px;line-height:1.15;letter-spacing:-.02em;font-weight:600;margin:0 0 10px;}
+  h3{font-size:16px;font-weight:600;letter-spacing:-.01em;margin:0 0 6px;}
+  .lead{font-size:18px;color:var(--ink-soft);max-width:680px;}
+  .sub{color:var(--mid);max-width:680px;}
+
+  .hero{padding:80px 0 64px;text-align:left;}
+  .hero .cta{display:flex;gap:12px;margin-top:26px;flex-wrap:wrap;}
+  .taglist{display:flex;gap:8px;flex-wrap:wrap;margin-top:30px;}
+  .tag{font-size:12px;color:var(--ink-soft);background:var(--paper);border:1px solid var(--hairline);
+       border-radius:18px;padding:5px 12px;}
+
+  .grid{display:grid;gap:16px;}
+  .g3{grid-template-columns:repeat(3,1fr);}
+  .g2{grid-template-columns:repeat(2,1fr);}
+  .card{background:var(--paper);border:1px solid var(--hairline);border-radius:24px;box-shadow:var(--shadow);padding:22px;}
+  .card .n{font-family:var(--mono);color:var(--mid);font-size:13px;}
+  .card p{color:var(--mid);margin:6px 0 0;font-size:14px;}
+  .badge{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding:2px 10px;border-radius:18px;
+         background:var(--ink-soft);color:#fafafa;}
+  .kv{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--hairline);}
+  .kv b{min-width:150px;font-weight:600;}
+  .kv span{color:var(--mid);font-size:14px;}
+  .ctaband{padding:64px 0;text-align:center;border-bottom:none;}
+  .ctaband h2{margin-bottom:18px;}
+  footer{padding:28px 0;color:var(--mid);font-size:13px;}
+  footer .inner{max-width:1080px;margin:0 auto;padding:0 24px;display:flex;gap:16px;align-items:center;}
+  @media(max-width:820px){.g3,.g2{grid-template-columns:1fr;} h1{font-size:36px;} nav .links{display:none;}}
+</style>
+</head>
+<body>
+<nav><div class="inner">
+  <div class="brand"><span class="mark"></span> Ledger</div>
+  <div class="links">
+    <a href="#how">How it works</a>
+    <a href="#features">Features</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#proofs">Proofs</a>
+  </div>
+  <div class="spacer"></div>
+  <a class="btn primary" href="/app">Open the console →</a>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <div class="eyebrow">CockroachDB × AWS · Agentic Memory</div>
+  <h1>The fraud-triage agent whose<br>every decision is replayable.</h1>
+  <p class="lead">Ledger is an AI fraud/AML triage agent whose entire memory is an append-only
+    ledger on CockroachDB. Months later you can replay the exact alert, the exact context it
+    recalled, and the exact reasoning it had at the instant it decided.</p>
+  <div class="cta">
+    <a class="btn primary" href="/app">Open the console →</a>
+    <a class="btn" href="https://github.com/lewisawe/agent-memories" target="_blank">View source</a>
+  </div>
+  <div class="taglist">
+    <span class="tag">CockroachDB distributed vector index</span>
+    <span class="tag">Cloud Managed MCP Server</span>
+    <span class="tag">Amazon Bedrock · Nova Pro + Titan</span>
+    <span class="tag">AWS Lambda</span>
+    <span class="tag">AS OF SYSTEM TIME replay</span>
+  </div>
+</div></header>
+
+<section id="problem"><div class="wrap">
+  <div class="eyebrow">The problem</div>
+  <h2>Automated financial-crime decisions get audited.</h2>
+  <p class="sub">A regulator can ask "why did you flag this?" months after the fact, and the firm
+    must reconstruct exactly what the system knew at that instant. Most agent stacks can't: their
+    memory is a vector store that drifts from the operational database, history is overwritten, and
+    there's no consistent point-in-time view. If the memory layer goes down, the agent stops, or
+    worse, acts twice.</p>
+</div></section>
+
+<section id="how"><div class="wrap">
+  <div class="eyebrow">How it works</div>
+  <h2>One consistent store for vectors, state, and coordination.</h2>
+  <p class="sub" style="margin-bottom:26px">For each incoming alert the agent runs a five-step loop,
+    writing every step to the append-only ledger.</p>
+  <div class="grid g3">
+    <div class="card"><div class="n">01</div><h3>Claim</h3><p>Claims the case in a serializable transaction, so no two agents process it or file a duplicate report.</p></div>
+    <div class="card"><div class="n">02</div><h3>Observe</h3><p>Writes the alert to the append-only memory ledger as an immutable, timestamped, embedded row.</p></div>
+    <div class="card"><div class="n">03</div><h3>Recall</h3><p>Vector-searches known typologies and prior case memories using CockroachDB's distributed vector index.</p></div>
+    <div class="card"><div class="n">04</div><h3>Decide</h3><p>Amazon Bedrock (Nova Pro) returns flag / clear / escalate with a rationale via forced tool-use.</p></div>
+    <div class="card"><div class="n">05</div><h3>Record</h3><p>Writes an immutable decision with the cluster logical timestamp it saw, so it replays exactly.</p></div>
+    <div class="card" style="background:var(--surface-alt)"><div class="n">↺</div><h3>Replay</h3><p>Any past decision reconstructs its exact memory two ways: the ledger and <code>AS OF SYSTEM TIME</code>.</p></div>
+  </div>
+</div></section>
+
+<section id="features"><div class="wrap">
+  <div class="eyebrow">Features &amp; capabilities</div>
+  <h2>What you can do in the console.</h2>
+  <div class="grid g3" style="margin-top:24px">
+    <div class="card"><h3>Time-travel replay</h3><p>Reconstruct the exact memory and semantic recall at any past decision, in one SQL statement. See it side-by-side with what the ledger holds now.</p></div>
+    <div class="card"><h3>Serializable coordination</h3><p>Race many agents at one case; exactly one wins. No duplicate suspicious-activity report is ever filed.</p></div>
+    <div class="card"><h3>Durable memory</h3><p>An agent can crash mid-task; its partial memory survives and a second agent resumes to exactly one decision.</p></div>
+    <div class="card"><h3>Distributed vector recall</h3><p>Typologies and prior cases are <code>VECTOR(256)</code> columns with vector indexes, recalled by similarity during triage.</p></div>
+    <div class="card"><h3>MCP audit path</h3><p>A compliance auditor queries the same ledger in natural language through the CockroachDB Cloud Managed MCP Server, read-only.</p></div>
+    <div class="card"><h3>SAR draft export</h3><p>Turn a flagged decision into a downloadable Suspicious Activity Report with its full memory trail and replay snapshot.</p></div>
+  </div>
+</div></section>
+
+<section id="architecture"><div class="wrap">
+  <div class="eyebrow">Architecture</div>
+  <h2>Built on CockroachDB and AWS.</h2>
+  <div class="grid g2" style="margin-top:22px">
+    <div class="card">
+      <div class="row" style="margin-bottom:8px"><span class="badge">CockroachDB</span></div>
+      <div class="kv"><b>Distributed Vector Indexing</b><span>Semantic recall of typologies and prior memories; also under AS OF SYSTEM TIME for faithful replay.</span></div>
+      <div class="kv"><b>Cloud Managed MCP Server</b><span>Read-only auditor access to the ledger in natural language, no proxy to run.</span></div>
+      <div class="kv" style="border:none"><b>Serializable SQL</b><span>Single-winner case claims and an append-only, timestamped ledger.</span></div>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:8px"><span class="badge">AWS</span></div>
+      <div class="kv"><b>Amazon Bedrock</b><span>Nova Pro decides via the Converse API; Titan v2 generates the 256-dim vectors.</span></div>
+      <div class="kv"><b>AWS Lambda</b><span>The FastAPI app runs as a container-image Lambda behind a public Function URL.</span></div>
+      <div class="kv" style="border:none"><b>Amazon ECR</b><span>Hosts the Lambda container image.</span></div>
+    </div>
+  </div>
+</div></section>
+
+<section id="proofs"><div class="wrap">
+  <div class="eyebrow">The three proofs</div>
+  <h2>Each is a runnable script against the real cluster.</h2>
+  <div class="grid g3" style="margin-top:24px">
+    <div class="card"><h3>Time-travel</h3><p><code>poc/vector_time_travel.py</code> — vector search under AS OF SYSTEM TIME returns only memory that existed at the snapshot.</p></div>
+    <div class="card"><h3>Concurrency</h3><p><code>scripts/smoke.py</code> — 12 agents race one case; exactly one wins.</p></div>
+    <div class="card"><h3>Failover</h3><p><code>scripts/failover_demo.py</code> — an agent crashes; memory survives and a second agent finalizes exactly one decision.</p></div>
+  </div>
+</div></section>
+
+<section class="ctaband"><div class="wrap">
+  <h2>See it replay a decision.</h2>
+  <p class="sub" style="margin:0 auto 22px">Open the console, triage an alert, then replay the exact memory the agent had when it decided.</p>
+  <a class="btn primary" href="/app">Open the console →</a>
+</div></section>
+
+<footer><div class="inner">
+  <div class="brand"><span class="mark"></span> Ledger</div>
+  <span>Fraud Triage Black Box · append-only agentic memory on CockroachDB</span>
+  <div class="spacer"></div>
+  <a href="https://github.com/lewisawe/agent-memories" target="_blank" style="color:var(--mid)">GitHub</a>
+</div></footer>
+</body>
+</html>

@@ -145,7 +145,8 @@ src/fraud_blackbox/
   cases.py                   case ingestion
   agent.py                   Nova triage loop + crash-recovery resume
   api.py                     FastAPI + Mangum handler, serves the dashboard
-web/index.html               single-file product UI: Overview, Triage console,
+web/landing.html             marketing/explainer home page (served at /)
+web/index.html               product console (served at /app): Overview, Triage console,
                              Audit & replay, Typologies (shadcn-style, served by the API)
 poc/ , scripts/              the three proofs, seeding, reset
 deploy/                      Dockerfile, deploy.sh, bundled CA cert
