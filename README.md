@@ -56,7 +56,9 @@ Built on top of the ledger, each visible in the product console:
   `/api/integrity`).
 - **Counterfactual replay.** Compares the typologies recalled at the decision snapshot
   (`AS OF SYSTEM TIME`) against today's, and reports whether a newly-added typology would
-  change the outcome, without mutating any history (`/api/cases/{id}/counterfactual`).
+  change the outcome, without mutating any history (`/api/cases/{id}/counterfactual`). Add a
+  typology from the console (`POST /api/patterns`) and replay to watch a past decision's
+  recall shift.
 - **Semantic memory map.** Server-side PCA over the `VECTOR(256)` embeddings projects
   typologies and memory rows to 2D so you can see the clusters the agent recalls by
   (`/api/vectormap`).
@@ -79,7 +81,8 @@ Built on top of the ledger, each visible in the product console:
   integrity → concurrency race → live feed) that de-risks the live demo.
 - **Resilient by default.** Bedrock calls retry with exponential backoff on throttling, and
   the health check probes both the database and Bedrock so the status pill flags an outage
-  before a decision fails.
+  before a decision fails. The console warms the DB pool and model path on load
+  (`POST /api/warm`) to hide cold-start latency during a live demo.
 
 ## CockroachDB tools used (2 of the required tools)
 
