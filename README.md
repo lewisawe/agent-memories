@@ -112,20 +112,22 @@ Built on top of the ledger, each visible in the product console:
 ```mermaid
 flowchart LR
   subgraph AWS
-    UI[Dashboard] --> API[FastAPI on Lambda]
+    UI[Dashboard] -->|REST + SSE| API[FastAPI on Lambda]
     API -->|Converse: Nova Pro| BR[Amazon Bedrock]
     API -->|Titan embeddings| BR
   end
   subgraph CockroachDB Cloud
-    MEM[(agent_memory\nappend-only + VECTOR)]
+    MEM[(agent_memory\nappend-only + VECTOR + hash chain)]
     DEC[(decisions\nappend-only + snapshot_hlc)]
     CLM[(case_claims\nserializable)]
     PAT[(known_patterns\nVECTOR index)]
   end
-  API -->|claim / write / recall / replay| MEM
-  API --> DEC
-  API --> CLM
-  API --> PAT
+  API -->|serializable claim| CLM
+  API -->|write / recall / replay / integrity / PCA| MEM
+  API -->|recall / counterfactual| PAT
+  API -->|record / replay| DEC
+  DEC -->|changefeed / incremental scan| API
+  API -->|SSE live audit feed| UI
   Auditor[Auditor: Claude/Cursor] -->|MCP select_query| MEM
   Auditor -->|MCP AS OF SYSTEM TIME| DEC
 ```
