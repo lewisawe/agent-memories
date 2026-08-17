@@ -9,6 +9,9 @@ REPO="fraud-blackbox"
 FUNC="fraud-blackbox"
 ROLE="fraud-blackbox-role"
 TAG="$(date +%Y%m%d%H%M%S)"
+# Cap concurrent executions so an unauthenticated public Function URL can't fan out into a
+# large Bedrock/DB bill. Override with RESERVED_CONCURRENCY (must be >= 1).
+RESERVED_CONCURRENCY="${RESERVED_CONCURRENCY:-5}"
 
 export AWS_PROFILE AWS_REGION="$REGION"
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
@@ -55,6 +58,25 @@ else
     --package-type Image --code ImageUri="$IMAGE" --role "$ROLE_ARN" \
     --timeout 60 --memory-size 1024 --environment "$ENV_VARS" >/dev/null
   aws lambda wait function-active --function-name "$FUNC"
+fi
+
+echo ">> configure concurrency guard"
+# AWS requires every account to retain at least 10 unreserved executions. Small/new accounts
+# often have a total quota of exactly 10, which means no function-level reservation is legal.
+# Clamp the requested reservation when possible; otherwise the account-wide quota is already
+# the hard fan-out ceiling and deployment should continue.
+ACCOUNT_CONCURRENCY="$(aws lambda get-account-settings --query 'AccountLimit.ConcurrentExecutions' --output text)"
+MAX_RESERVABLE=$((ACCOUNT_CONCURRENCY - 10))
+if (( MAX_RESERVABLE > 0 )); then
+  EFFECTIVE_RESERVED="$RESERVED_CONCURRENCY"
+  if (( EFFECTIVE_RESERVED > MAX_RESERVABLE )); then
+    EFFECTIVE_RESERVED="$MAX_RESERVABLE"
+  fi
+  aws lambda put-function-concurrency --function-name "$FUNC" \
+    --reserved-concurrent-executions "$EFFECTIVE_RESERVED" >/dev/null
+  echo "   reserved concurrency: $EFFECTIVE_RESERVED"
+else
+  echo "   skipped function reservation: account quota $ACCOUNT_CONCURRENCY already caps total concurrency"
 fi
 
 echo ">> ensure public Function URL"

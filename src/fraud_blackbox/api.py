@@ -25,11 +25,20 @@ logger = logging.getLogger("fraud-blackbox")
 app = FastAPI(title="Fraud Triage Black Box",
               description="Agentic fraud/AML triage with an append-only memory ledger on CockroachDB.")
 
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+# CORS defaults to same-origin: the console is served from the same Function URL as the
+# API, so no cross-origin grant is needed. To allow specific external origins (e.g. a
+# separately hosted dashboard), set CORS_ALLOW_ORIGINS to a comma-separated list. A literal
+# "*" is honored but should only be used for throwaway demos.
+_cors_origins = [o.strip() for o in os.getenv("CORS_ALLOW_ORIGINS", "").split(",") if o.strip()]
+if _cors_origins:
+    app.add_middleware(CORSMiddleware, allow_origins=_cors_origins,
+                       allow_methods=["*"], allow_headers=["*"])
 
 
-_RATE_MAX = 120           # requests
-_RATE_WINDOW = 60.0       # seconds, per client IP (best-effort, per instance)
+# Best-effort per-IP rate limit (per instance). Both bounds are env-configurable; the
+# defaults are deliberately modest for an unauthenticated public demo endpoint.
+_RATE_MAX = int(os.getenv("RATE_LIMIT_MAX", "40"))          # requests per window
+_RATE_WINDOW = float(os.getenv("RATE_LIMIT_WINDOW", "60"))  # seconds, per client IP
 _hits: dict[str, deque] = defaultdict(deque)
 
 _SECURITY_HEADERS = {
@@ -276,11 +285,12 @@ def vectormap(memory_limit: int = 80):
 
 @app.get("/api/stream/decisions")
 async def stream_decisions(request: Request):
-    """Live audit wire: stream decisions as they commit (SSE).
+    """Live audit wire: stream decisions as they commit as Server-Sent Events.
 
-    Powered by an incremental scan of the append-only decisions table. Set
-    USE_CHANGEFEED=1 to source the same stream from a CockroachDB core changefeed
-    (EXPERIMENTAL CHANGEFEED FOR decisions) instead of polling.
+    Backed by an incremental scan of the append-only decisions table. SSE is delivered end
+    to end when the app runs under local Uvicorn. On AWS Lambda via Mangum the response is
+    buffered rather than streamed, so the console detects that and falls back to
+    near-real-time polling of /api/decisions.
     """
     async def event_gen():
         last_seen = None

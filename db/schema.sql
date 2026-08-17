@@ -48,13 +48,17 @@ CREATE TABLE IF NOT EXISTS agent_memory (
     embedding   VECTOR(256) NOT NULL,
     meta        JSONB NOT NULL DEFAULT '{}'::JSONB,
     prev_hash   STRING,                               -- tamper-evident chain: hash of the prior row
-    row_hash    STRING,                               -- sha256(prev_hash | memory_id | kind | content)
+    row_hash    STRING,                               -- v1: sha256(prev_hash|memory_id|kind|content); v2: + case_id|agent_id|embedding|meta
+    hash_version INT2,                                -- 1 = legacy 3-field chain, 2 = full-field chain; NULL = pre-chain legacy row
     ts          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Backfill columns for clusters created before the hash chain existed.
 ALTER TABLE agent_memory ADD COLUMN IF NOT EXISTS prev_hash STRING;
 ALTER TABLE agent_memory ADD COLUMN IF NOT EXISTS row_hash STRING;
+-- Migration-safe: existing rows keep hash_version NULL and are verified under v1 (or as
+-- legacy when row_hash is NULL). New rows are written as v2. No backfill/rewrite of history.
+ALTER TABLE agent_memory ADD COLUMN IF NOT EXISTS hash_version INT2;
 
 -- APPEND-ONLY decision records. snapshot_hlc is the cluster logical timestamp captured
 -- at decision time; replaying AS OF SYSTEM TIME snapshot_hlc reconstructs exactly what

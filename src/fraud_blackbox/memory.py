@@ -3,6 +3,7 @@ tamper-evident hash chain that makes the ledger a verifiable black box."""
 import hashlib
 import json
 import re
+import struct
 import uuid
 
 from . import db
@@ -20,43 +21,152 @@ def _valid_hlc(hlc: str) -> str:
 
 
 # ---------------------------------------------------------------- tamper-evident chain
+# Hash-chain versions.
+#   v1: sha256(prev_hash | memory_id | kind | content)
+#       -- the original chain. Only protects three fields. Kept verifiable forever.
+#   v2: sha256(prev_hash | memory_id | case_id | agent_id | kind | content
+#              | canonical(embedding) | canonical(meta))
+#       -- protects every decision-driving field available at write time.
+# The hash_version column records which algorithm produced a row's row_hash so mixed
+# ledgers (legacy + v1 + v2) all verify under their own rules.
+HASH_VERSION_ALGORITHMS = {
+    1: "sha256(prev_hash | memory_id | kind | content)",
+    2: ("sha256(prev_hash | memory_id | case_id | agent_id | kind | content "
+        "| embedding | meta), chained per case"),
+}
+CURRENT_HASH_VERSION = 2
+
+
+def _f32(x) -> float:
+    """Round a float through IEEE-754 single precision.
+
+    CockroachDB stores VECTOR values as float32, so a written float64 comes back rounded.
+    Folding both the write-time literal and the read-back value through float32 makes the
+    canonical form stable across the DB round trip.
+    """
+    return struct.unpack("<f", struct.pack("<f", float(x)))[0]
+
+
+def _canonical_vector(v) -> str:
+    """Canonical string form of an embedding for hashing, stable across DB round trips.
+
+    Accepts either the literal string we insert ('[..]') or the value CockroachDB returns
+    (string or sequence). Every element is folded through float32 and formatted to the same
+    6-decimal precision as vec_literal, so write-time and read-time hashes match.
+    """
+    return "[" + ",".join(f"{_f32(x):.6f}" for x in _parse_vector(v)) + "]"
+
+
+def _canonical_json(m) -> str:
+    """Canonical JSON for hashing meta, stable across DB round trips.
+
+    Accepts a dict (as psycopg returns JSONB) or a JSON string (as we insert). Keys are
+    sorted and whitespace is fixed so semantically identical meta hashes identically.
+    """
+    if m is None:
+        m = {}
+    if isinstance(m, (bytes, bytearray)):
+        m = m.decode("utf-8")
+    if isinstance(m, str):
+        try:
+            m = json.loads(m)
+        except (ValueError, TypeError):
+            pass
+    return json.dumps(m, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
 def row_hash(prev_hash: str, memory_id: str, kind: str, content: str) -> str:
-    """Deterministic hash linking a memory row to its predecessor.
+    """v1 chain hash linking a memory row to its predecessor.
 
     Chained per case: each row's hash folds in the previous row's hash, so altering,
-    reordering, or deleting any historical row breaks every hash after it. This is the
-    integrity guarantee that turns an append-only table into a verifiable ledger.
+    reordering, or deleting any historical row breaks every hash after it. v1 only covers
+    memory_id, kind, and content; it does NOT protect case_id, agent_id, embedding, or meta.
     """
     h = hashlib.sha256()
     h.update(f"{prev_hash or ''}|{memory_id}|{kind}|{content}".encode("utf-8"))
     return h.hexdigest()
 
 
-def verify_chain(rows: list[dict]) -> dict:
-    """Recompute the hash chain over ordered rows. Pure function (unit-testable).
+def row_hash_v2(prev_hash: str, memory_id: str, case_id, agent_id: str, kind: str,
+                content: str, embedding, meta) -> str:
+    """v2 chain hash protecting every decision-driving field available at write time.
 
-    rows: dicts with memory_id, kind, content, prev_hash, row_hash, ordered by ts.
-    Legacy rows (row_hash is None) are counted but not treated as a break.
+    Extends v1 to also bind case_id, agent_id, the embedding, and meta into the chain, so
+    tampering with any of them (not just content) breaks verification. embedding and meta
+    are canonicalized first so the recomputed hash matches a DB round trip.
+    """
+    parts = [
+        prev_hash or "",
+        memory_id,
+        "" if case_id is None else str(case_id),
+        agent_id or "",
+        kind,
+        content,
+        _canonical_vector(embedding),
+        _canonical_json(meta),
+    ]
+    h = hashlib.sha256()
+    h.update("|".join(parts).encode("utf-8"))
+    return h.hexdigest()
+
+
+def _expected_hash(prev: str, r: dict) -> tuple[int, str]:
+    """Return (version, expected_row_hash) for a row given the running prev hash."""
+    version = 2 if r.get("hash_version") == 2 else 1
+    if version == 2:
+        expected = row_hash_v2(prev, r["memory_id"], r.get("case_id"), r.get("agent_id"),
+                               r["kind"], r["content"], r.get("embedding"), r.get("meta"))
+    else:
+        expected = row_hash(prev, r["memory_id"], r["kind"], r["content"])
+    return version, expected
+
+
+def verify_chain(rows: list[dict]) -> dict:
+    """Recompute the per-case hash chain over ordered rows. Pure function (unit-testable).
+
+    rows: dicts with memory_id, kind, content, prev_hash, row_hash, hash_version and (for
+    v2 rows) case_id, agent_id, embedding, meta; ordered by ts. Each row is verified under
+    its own hash_version, so legacy, v1, and v2 rows can coexist in one chain.
+
+    Legacy rows (row_hash is None) predate chaining and are counted, not treated as a break;
+    they protect nothing, and the running hash resets after them.
     """
     prev = ""
-    checked = 0
+    checked = v1_checked = v2_checked = legacy = 0
     for i, r in enumerate(rows):
         stored = r.get("row_hash")
         if stored is None:  # legacy row written before chaining existed
+            legacy += 1
             prev = ""
             continue
-        expected = row_hash(prev, r["memory_id"], r["kind"], r["content"])
-        if r.get("prev_hash") not in (prev, None) or stored != expected:
-            return {"ok": False, "broken_at": i, "memory_id": r["memory_id"], "checked": checked}
+        version, expected = _expected_hash(prev, r)
+        # Old v1 data sometimes stored NULL for the first predecessor; preserve that
+        # compatibility. Every v2 writer stores the exact predecessor, so v2 verifies it
+        # strictly and detects a prev_hash changed to NULL.
+        predecessor_ok = r.get("prev_hash") == prev if version == 2 else r.get("prev_hash") in (prev, None)
+        if not predecessor_ok or stored != expected:
+            return {"ok": False, "broken_at": i, "memory_id": r["memory_id"],
+                    "hash_version": version, "checked": checked,
+                    "v1_checked": v1_checked, "v2_checked": v2_checked, "legacy_rows": legacy}
         prev = stored
         checked += 1
-    return {"ok": True, "broken_at": None, "checked": checked}
+        if version == 2:
+            v2_checked += 1
+        else:
+            v1_checked += 1
+    return {"ok": True, "broken_at": None, "checked": checked,
+            "v1_checked": v1_checked, "v2_checked": v2_checked, "legacy_rows": legacy}
 
 
 # ---------------------------------------------------------------- writes (append-only)
 def write_memory(agent_id: str, kind: str, content: str,
                  case_id: str | None = None, meta: dict | None = None) -> str:
-    """Append one immutable memory row, extending the per-case hash chain. Returns memory_id."""
+    """Append one immutable memory row, extending the per-case v2 hash chain. Returns memory_id.
+
+    The row is hashed with row_hash_v2, binding case_id, agent_id, embedding, and meta into
+    the chain in addition to content, and tagged hash_version = 2.
+    """
+    meta = meta or {}
     emb = vec_literal(embed(content))
     mid = str(uuid.uuid4())
     with db.connect() as conn:
@@ -68,11 +178,11 @@ def write_memory(agent_id: str, kind: str, content: str,
                 (case_id,),
             ).fetchone()
             prev = row[0] if row and row[0] else ""
-        rh = row_hash(prev, mid, kind, content)
+        rh = row_hash_v2(prev, mid, case_id, agent_id, kind, content, emb, meta)
         conn.execute(
-            "INSERT INTO agent_memory (memory_id, case_id, agent_id, kind, content, embedding, meta, prev_hash, row_hash) "
-            "VALUES (%s, %s, %s, %s, %s, %s::vector, %s, %s, %s)",
-            (mid, case_id, agent_id, kind, content, emb, json.dumps(meta or {}), prev, rh),
+            "INSERT INTO agent_memory (memory_id, case_id, agent_id, kind, content, embedding, meta, prev_hash, row_hash, hash_version) "
+            "VALUES (%s, %s, %s, %s, %s, %s::vector, %s, %s, %s, %s)",
+            (mid, case_id, agent_id, kind, content, emb, json.dumps(meta), prev, rh, CURRENT_HASH_VERSION),
         )
     return mid
 
@@ -104,22 +214,36 @@ def verify_integrity(case_id: str | None = None) -> dict:
             ).fetchall()]
         results = []
         total_checked = 0
+        total_v1 = total_v2 = total_legacy = 0
         all_ok = True
         for cid in case_ids:
             rows = conn.execute(
-                "SELECT memory_id, kind, content, prev_hash, row_hash FROM agent_memory "
+                "SELECT memory_id, kind, content, prev_hash, row_hash, hash_version, "
+                "       case_id, agent_id, embedding, meta FROM agent_memory "
                 "WHERE case_id = %s ORDER BY ts",
                 (cid,),
             ).fetchall()
             ordered = [{"memory_id": str(r[0]), "kind": r[1], "content": r[2],
-                        "prev_hash": r[3], "row_hash": r[4]} for r in rows]
+                        "prev_hash": r[3], "row_hash": r[4], "hash_version": r[5],
+                        "case_id": str(r[6]) if r[6] else None, "agent_id": r[7],
+                        "embedding": r[8], "meta": r[9]} for r in rows]
             v = verify_chain(ordered)
             total_checked += v["checked"]
+            total_v1 += v["v1_checked"]
+            total_v2 += v["v2_checked"]
+            total_legacy += v["legacy_rows"]
             if not v["ok"]:
                 all_ok = False
             results.append({"case_id": cid, "rows": len(ordered), **v})
     return {"ok": all_ok, "cases_checked": len(case_ids), "rows_verified": total_checked,
-            "algorithm": "sha256(prev_hash | memory_id | kind | content), chained per case",
+            "v1_rows_verified": total_v1, "v2_rows_verified": total_v2,
+            "legacy_rows": total_legacy,
+            "current_hash_version": CURRENT_HASH_VERSION,
+            "algorithm": HASH_VERSION_ALGORITHMS[CURRENT_HASH_VERSION],
+            "algorithms": HASH_VERSION_ALGORITHMS,
+            "note": ("v1 rows only protect memory_id, kind, content; v2 additionally protects "
+                     "case_id, agent_id, embedding, and meta. Legacy rows predate chaining and "
+                     "protect nothing."),
             "results": results}
 
 
@@ -203,6 +327,31 @@ def recall_prior_decisions(query_text: str, k: int = 3, exclude_case: str | None
 
 
 # ---------------------------------------------------------------- time-travel replay
+def compare_reconstructions(ledger_rows: list[dict], aost_rows: list[dict]) -> dict:
+    """Ordered content-level equality of two memory reconstructions. Pure/testable.
+
+    Each row is a dict with memory_id, kind, content, ts. Compares element-wise on those
+    four fields rather than trusting row counts: two reconstructions can have the same
+    length yet disagree on content, which a len()==len() check would wrongly pass. Reports
+    every positional mismatch with both sides for debugging.
+    """
+    def key(r):
+        if r is None:
+            return None
+        return (str(r.get("memory_id")), r.get("kind"), r.get("content"), r.get("ts"))
+
+    mismatches = []
+    n = max(len(ledger_rows), len(aost_rows))
+    for i in range(n):
+        left = ledger_rows[i] if i < len(ledger_rows) else None
+        right = aost_rows[i] if i < len(aost_rows) else None
+        if key(left) != key(right):
+            mismatches.append({"index": i, "ledger": key(left), "as_of": key(right)})
+    return {"agree": not mismatches and len(ledger_rows) == len(aost_rows),
+            "ledger_rows": len(ledger_rows), "as_of_rows": len(aost_rows),
+            "mismatches": mismatches}
+
+
 def replay_case(case_id: str) -> dict:
     """Reconstruct the agent's exact memory and recall at the moment it decided a case."""
     with db.connect() as conn:
@@ -261,13 +410,18 @@ def replay_case(case_id: str) -> dict:
         return [{"memory_id": str(r[0]), "kind": r[1], "content": r[2],
                  "ts": r[3].isoformat()} for r in rows]
 
+    led = fmt(ledger)
+    aost = fmt(as_of)
+    recon = compare_reconstructions(led, aost)
+
     return {
         "case_id": case_id,
         "decided": True,
         "decision": decision,
-        "ledger_at_decision": fmt(ledger),
-        "as_of_snapshot": fmt(as_of),
-        "reconstructions_agree": len(ledger) == len(as_of),
+        "ledger_at_decision": led,
+        "as_of_snapshot": aost,
+        "reconstructions_agree": recon["agree"],
+        "reconstruction_diff": recon,
         "sql": {
             "as_of_system_time": (
                 f"SELECT memory_id, kind, content, ts FROM agent_memory\n"

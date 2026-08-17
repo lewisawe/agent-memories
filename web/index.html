@@ -11,7 +11,7 @@
 <style>
   :root {
     --canvas:#f5f5f5; --paper:#ffffff; --surface-alt:#fafafa;
-    --ink:#0a0a0a; --ink-soft:#171717; --mid:#737373; --hairline:#e5e5e5; --ember:#e7000b;
+    --ink:#0a0a0a; --ink-soft:#171717; --mid:#5c5c5c; --hairline:#e5e5e5; --ember:#e7000b;
     --shadow:0 0 0 1px rgba(23,23,23,.05), 0 1px 3px rgba(0,0,0,.1), 0 1px 2px -1px rgba(0,0,0,.1);
     --font:'Geist',ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,sans-serif;
     --mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
@@ -182,6 +182,70 @@
              margin-right:6px; animation:pulse 1.4s infinite; }
   @keyframes pulse { 0%{opacity:.3} 50%{opacity:1} 100%{opacity:.3} }
 
+  /* ---- accessible focus ---- */
+  a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible,
+  select:focus-visible, .navitem:focus-visible, .search:focus-visible, .presult:focus-visible,
+  [tabindex]:focus-visible, [role="button"]:focus-visible, [role="link"]:focus-visible {
+    outline:2px solid var(--ember); outline-offset:2px; border-radius:12px;
+  }
+  /* keep a visible ring even where a border already exists */
+  button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+    border-color:var(--ember);
+  }
+
+  /* ---- responsive helpers ---- */
+  .tablewrap { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  .cmp-cols { display:flex; gap:16px; margin-top:12px; }
+
+  /* ---- tablet ---- */
+  @media (max-width:1024px) and (min-width:861px) {
+    .app { grid-template-columns:200px 1fr; }
+    .grid4 { grid-template-columns:repeat(2,1fr); }
+    .grid3 { grid-template-columns:repeat(2,1fr); }
+    .content.split { grid-template-columns:300px 1fr; }
+    .content { padding:20px 20px; }
+  }
+
+  /* ---- mobile: bottom navigation, stacked layout ---- */
+  @media (max-width:860px) {
+    .app { grid-template-columns:1fr; height:auto; min-height:100vh; }
+    .nav { position:fixed; left:0; right:0; bottom:0; top:auto; z-index:40;
+           flex-direction:row; gap:2px; padding:6px 6px; border-right:none;
+           border-top:1px solid var(--hairline); overflow-x:auto;
+           box-shadow:0 -1px 3px rgba(0,0,0,.06); }
+    .brand, .navlabel, .spacer, .navfoot { display:none; }
+    .navitem { flex-direction:column; gap:3px; flex:1 0 auto; min-width:60px;
+               padding:6px 8px; font-size:10px; text-align:center; align-items:center;
+               justify-content:center; white-space:nowrap; border-radius:12px; }
+    .navitem span:last-child { font-size:10px; line-height:1.1; }
+    .navitem svg { width:20px; height:20px; }
+    .main { min-height:100vh; }
+    .topbar { height:auto; min-height:56px; flex-wrap:wrap; padding:8px 14px; gap:8px; }
+    .topbar > div:first-child { flex:1 1 100%; }
+    .topbar .crumb { display:none; }
+    .topbar .title { font-size:16px; }
+    .search { min-width:0; flex:1 1 140px; margin-left:0; }
+    .status { flex:0 1 auto; }
+    #demoBtn, .topbar button { flex:0 0 auto; }
+    .content { padding:16px 14px 84px; }
+    .content.split { display:block; padding:0; }
+    .pane { height:auto; padding:16px 14px; }
+    .pane.list { border-right:none; border-bottom:1px solid var(--hairline); }
+    .grid4 { grid-template-columns:repeat(2,1fr); gap:12px; }
+    .grid3, .grid2 { grid-template-columns:1fr; gap:12px; }
+    .grid2[style] { align-items:stretch !important; }
+    .stat b { font-size:28px; }
+    .cmp-cols { flex-direction:column; }
+    .vmlegend { flex-wrap:wrap; gap:10px; }
+    .vmlegend span[style*="margin-left"] { margin-left:0 !important; }
+    .vmsvg { height:360px; }
+    .feedrow { flex-wrap:wrap; }
+    .feedrow .when { flex-basis:100%; }
+    .card { border-radius:18px; padding:16px; }
+    table { min-width:520px; }
+    .palette { width:96vw; margin-top:8vh; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration:.001ms !important; animation-iteration-count:1 !important;
                              transition-duration:.001ms !important; scroll-behavior:auto !important; }
@@ -218,7 +282,7 @@
       </div>
       <div class="status" id="status" title="cluster health" role="status" aria-label="cluster health"><span class="dot"></span> connecting…</div>
       <div class="search" onclick="openPalette()" role="button" tabindex="0" aria-label="Search cases and decisions (command K)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openPalette();}">Search cases, decisions… <span class="kbd">⌘K</span></div>
-      <label class="status" style="cursor:pointer" title="Reveal the exact CockroachDB SQL behind each panel"><input type="checkbox" id="sqlToggle" style="width:auto;margin:0" onchange="window.SHOWSQL=this.checked;toast(this.checked?'Showing executed SQL':'SQL hidden')"> SQL</label>
+      <label class="status" style="cursor:pointer" title="Reveal the exact CockroachDB SQL behind each panel"><input type="checkbox" id="sqlToggle" aria-label="Reveal executed CockroachDB SQL" style="width:auto;margin:0" onchange="window.SHOWSQL=this.checked;toast(this.checked?'Showing executed SQL':'SQL hidden')"> SQL</label>
       <button id="demoBtn" onclick="guidedDemo()">▶ Guided demo</button>
       <button class="primary" onclick="go('console')">New alert</button>
     </div>
@@ -228,7 +292,7 @@
 <div id="toast"></div>
 <div class="overlay" id="palette" onclick="if(event.target===this)closePalette()">
   <div class="palette">
-    <input id="pq" placeholder="Semantic search across the memory ledger…" oninput="paletteSearch(this.value)" />
+    <input id="pq" aria-label="Semantic search across the memory ledger" placeholder="Semantic search across the memory ledger…" oninput="paletteSearch(this.value)" />
     <div class="presults" id="presults"><div class="phint">Vector search over agent_memory · powered by CockroachDB distributed vector index</div></div>
     <div class="phint"><span>↵ open case</span><span>esc close</span></div>
   </div>
@@ -245,10 +309,18 @@ async function warmPath(){
 /* ---- tiny helpers ---- */
 async function j(url, opts){ const r = await fetch(API+url, opts); if(!r.ok) throw new Error((await r.json()).detail||r.status); return r.json(); }
 const money = a => a!=null ? '$'+Number(a).toLocaleString() : '';
-const badge = a => a ? `<span class="badge b-${a}">${a}</span>` : `<span class="badge b-open">open</span>`;
+const BADGE_CLASS = { escalate:'b-escalate', flag:'b-flag', clear:'b-clear', open:'b-open', high:'b-high', medium:'b-medium', low:'b-low' };
+const badge = a => { const k = a==null ? '' : String(a); const cls = BADGE_CLASS[k] || 'b-open'; return `<span class="badge ${cls}">${esc(k||'open')}</span>`; };
 const shortTime = s => { try { return new Date(s).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}); } catch(e){ return s; } };
 function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2600); }
 const esc = s => (s==null?'':String(s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+// escape for use inside a double-quoted HTML attribute
+const escAttr = s => (s==null?'':String(s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+// escape for use as a single-quoted JS string literal inside a double-quoted HTML attribute
+const jsAttr = s => escAttr(String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"));
+// whitelist the memory kind before it is used as a CSS class name
+const KIND_CLASS = new Set(['observation','recall','rationale','decision']);
+const kindClass = k => KIND_CLASS.has(String(k)) ? String(k) : '';
 function sqlBlock(label, sql){ if(!window.SHOWSQL||!sql) return '';
   return `<div class="sqlbox"><div class="sqlcap">${label} · executed on CockroachDB</div><pre>${esc(sql)}</pre></div>`; }
 const ICON = {
@@ -280,7 +352,7 @@ const META = {
 };
 function go(v){ if(location.hash==='#'+v) route(); else location.hash=v; }
 async function route(){
-  if(window._sse){ window._sse.close(); window._sse=null; }
+  stopFeed();
   const v = (location.hash.replace('#','')||'overview');
   const view = META[v]?v:'overview';
   document.getElementById('viewTitle').textContent = META[view][0];
@@ -290,7 +362,7 @@ async function route(){
   const content = document.getElementById('content');
   content.className = 'content' + (view==='console'?' split':'');
   content.innerHTML = view==='console' ? '' : '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
-  try { await RENDER[view](content); } catch(e){ content.innerHTML = `<div class="empty err">${e.message}</div>`; }
+  try { await RENDER[view](content); } catch(e){ content.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
 }
 window.addEventListener('hashchange', route);
 
@@ -312,8 +384,8 @@ async function renderOverview(root){
         <div class="card">
           <h3>Recent decisions</h3>
           <div class="note" style="margin-bottom:8px">Each is an immutable record with the exact cluster timestamp the agent saw.</div>
-          ${recent.map(c=>`<div class="card nested click" onclick="openFromOverview('${c.case_id}')">
-            <div class="row"><div style="flex:1">${c.description}</div>${badge(c.action)}</div>
+          ${recent.map(c=>`<div class="card nested click" onclick="openFromOverview('${jsAttr(c.case_id)}')">
+            <div class="row"><div style="flex:1">${esc(c.description)}</div>${badge(c.action)}</div>
           </div>`).join('') || '<div class="note">No decisions yet.</div>'}
         </div>
       </div>
@@ -348,16 +420,16 @@ async function loadCases(){
   const list = document.getElementById('pane-list'); if(!list) return;
   list.innerHTML = `
     <h2>New alert</h2>
-    <textarea id="newDesc" rows="3" placeholder="Describe an alert, e.g. 'Customer wired $9,500 to a new offshore account…'"></textarea>
+    <textarea id="newDesc" rows="3" aria-label="Alert description" placeholder="Describe an alert, e.g. 'Customer wired $9,500 to a new offshore account…'"></textarea>
     <div class="row" style="margin:8px 0 18px;">
-      <input id="newAmt" placeholder="amount" style="width:110px;" />
+      <input id="newAmt" aria-label="Alert amount" placeholder="amount" style="width:110px;" />
       <button class="primary" style="flex:1;" onclick="createCase()">Create alert</button>
     </div>
     <h2>Cases</h2>
-    ${cs.map(c=>`<div class="card click ${selected===c.case_id?'sel':''}" onclick="openCase('${c.case_id}')">
-      <div class="desc">${c.description}</div>
+    ${cs.map(c=>`<div class="card click ${selected===c.case_id?'sel':''}" onclick="openCase('${jsAttr(c.case_id)}')">
+      <div class="desc">${esc(c.description)}</div>
       <div class="meta">${badge(c.action||(c.status==='decided'?'':null))} ${money(c.amount)}
-        <span style="margin-left:auto">${c.status}</span></div>
+        <span style="margin-left:auto">${esc(c.status)}</span></div>
     </div>`).join('')}`;
 }
 async function createCase(){
@@ -373,9 +445,9 @@ async function openCase(id){
   let replay=null; if(c.status==='decided'){ try{ replay=await j('/api/cases/'+id+'/replay'); }catch(e){} }
   detail.innerHTML=`
     <h2>Case detail</h2>
-    <div class="card"><div class="desc">${c.description}</div>
-      <div class="meta">${money(c.amount)} ${c.currency||''}<span style="margin-left:auto">${c.status}</span></div></div>
-    ${c.status!=='decided'?`<button class="primary" id="triageBtn" onclick="runTriage('${id}')">Run triage agent</button>${!warmed?`<div id="warmHint" class="note" style="margin-top:8px">Warming the model path… the first triage may take a few seconds.</div>`:''}`:''}
+    <div class="card"><div class="desc">${esc(c.description)}</div>
+      <div class="meta">${money(c.amount)} ${esc(c.currency||'')}<span style="margin-left:auto">${esc(c.status)}</span></div></div>
+    ${c.status!=='decided'?`<button class="primary" id="triageBtn" onclick="runTriage('${jsAttr(id)}')">Run triage agent</button>${!warmed?`<div id="warmHint" class="note" style="margin-top:8px">Warming the model path… the first triage may take a few seconds.</div>`:''}`:''}
     <div id="replayArea"></div>`;
   if(replay) renderReplay(replay);
 }
@@ -387,17 +459,17 @@ async function runTriage(id){
 }
 function renderReplay(r){
   const d=r.decision; lastHlc=d.snapshot_hlc; lastReplay=r;
-  const tl=r.ledger_at_decision.map(m=>`<div class="tl ${m.kind}"><div class="kind">${m.kind}</div>
-      <div class="content">${m.content}</div><div class="ts">${m.ts}</div></div>`).join('');
+  const tl=r.ledger_at_decision.map(m=>`<div class="tl ${kindClass(m.kind)}"><div class="kind">${esc(m.kind)}</div>
+      <div class="content">${esc(m.content)}</div><div class="ts">${esc(m.ts)}</div></div>`).join('');
   document.getElementById('replayArea').innerHTML=`
-    <h2 style="margin-top:22px;">Decision ${badge(d.action)} <span class="note">confidence ${d.confidence}</span></h2>
-    <div class="card"><div class="desc">${d.rationale}</div>
-      ${d.recalled_typologies&&d.recalled_typologies.length?`<div style="margin-top:10px">${d.recalled_typologies.map(t=>`<span class="pill">${t}</span>`).join('')}</div>`:''}
+    <h2 style="margin-top:22px;">Decision ${badge(d.action)} <span class="note">confidence ${esc(d.confidence)}</span></h2>
+    <div class="card"><div class="desc">${esc(d.rationale)}</div>
+      ${d.recalled_typologies&&d.recalled_typologies.length?`<div style="margin-top:10px">${d.recalled_typologies.map(t=>`<span class="pill">${esc(t)}</span>`).join('')}</div>`:''}
       ${d.precedents&&d.precedents.length?`<div class="compound"><b>Memory compounds:</b> at decision time the agent recalled its own prior rulings on similar cases —
-        ${d.precedents.map(p=>`<span class="pc">${p.action} · ${p.distance.toFixed(3)} · ${esc((p.description||'').slice(0,60))}</span>`).join('')}</div>`:''}
-      <div class="meta"><span>by ${d.agent_id}</span><span>${d.model_id}</span></div></div>
+        ${d.precedents.map(p=>`<span class="pc">${esc(p.action)} · ${p.distance.toFixed(3)} · ${esc((p.description||'').slice(0,60))}</span>`).join('')}</div>`:''}
+      <div class="meta"><span>by ${esc(d.agent_id)}</span><span>${esc(d.model_id)}</span></div></div>
     <h2 style="margin-top:22px;">Replayed memory at decision time</h2>
-    <div class="banner">Snapshot HLC <code class="hlc">${d.snapshot_hlc}</code><br>
+    <div class="banner">Snapshot HLC <code class="hlc">${esc(d.snapshot_hlc)}</code><br>
       Append-only ledger and <code>AS OF SYSTEM TIME</code> reconstructions
       <span class="${r.reconstructions_agree?'agree':'err'}">${r.reconstructions_agree?'agree ✓':'DISAGREE ✗'}</span>
       (${r.ledger_at_decision.length} rows each) — this is the auditability proof.</div>
@@ -405,7 +477,7 @@ function renderReplay(r){
     <div class="timeline">${tl}</div>
     <div class="row" style="margin-top:16px;flex-wrap:wrap;">
       <button class="primary" onclick="compareRecall()">Compare recall: decision-time vs now</button>
-      <button onclick="runCounterfactual('${r.case_id}')">Counterfactual replay</button>
+      <button onclick="runCounterfactual('${jsAttr(r.case_id)}')">Counterfactual replay</button>
       ${d.action!=='clear'?`<button onclick="exportSAR()">Export SAR draft</button>`:''}
     </div>
     <div id="cfArea"></div>
@@ -444,13 +516,13 @@ async function compareRecall(){
     ]);
     const col=(title,sub,rr)=>`<div style="flex:1"><div style="font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink);font-weight:600">${title}</div>
       <div class="note" style="margin-bottom:8px">${sub}</div>
-      ${rr.memories.map(m=>`<div class="card nested"><div class="note" style="text-transform:uppercase;font-size:11px">${m.kind} · ${m.distance.toFixed(3)}</div>
-        <div style="font-size:13px;margin-top:2px">${m.content.slice(0,120)}</div></div>`).join('')||'<div class="note">no memories at this instant</div>'}</div>`;
+      ${rr.memories.map(m=>`<div class="card nested"><div class="note" style="text-transform:uppercase;font-size:11px">${esc(m.kind)} · ${m.distance.toFixed(3)}</div>
+        <div style="font-size:13px;margin-top:2px">${esc(m.content.slice(0,120))}</div></div>`).join('')||'<div class="note">no memories at this instant</div>'}</div>`;
     const grew=now.memories.length-then.memories.length;
     area.innerHTML=`<div class="banner" style="margin-top:16px">Same query, two points in time. The left is exactly what the agent could recall when it decided; the right is what the ledger holds now.
       ${grew>0?`<span class="agree">Memory has grown by ${grew} since the decision, yet the replay on the left is unchanged — faithful, not drifted.</span>`:'Identical, because no new memory was written after the decision.'}</div>
-      <div style="display:flex;gap:16px;margin-top:12px">${col('As of decision','AS OF SYSTEM TIME '+lastHlc.slice(0,10)+'…',then)}${col('Now','live ledger',now)}</div>`;
-  }catch(e){ area.innerHTML=`<div class="note err">${e.message}</div>`; }
+      <div class="cmp-cols">${col('As of decision','AS OF SYSTEM TIME '+esc(lastHlc.slice(0,10))+'…',then)}${col('Now','live ledger',now)}</div>`;
+  }catch(e){ area.innerHTML=`<div class="note err">${esc(e.message)}</div>`; }
 }
 
 async function runCounterfactual(id){
@@ -458,15 +530,15 @@ async function runCounterfactual(id){
   area.innerHTML='<div class="note" style="margin-top:12px">replaying against today\'s typologies…</div>';
   try{
     const r=await j('/api/cases/'+id+'/counterfactual');
-    const list=(arr)=>arr.map((p,i)=>`<div class="card nested"><div class="row"><span style="flex:1">${i+1}. ${p.label}</span><span class="dist">${p.distance.toFixed(3)}</span></div></div>`).join('')||'<div class="note">none</div>';
+    const list=(arr)=>arr.map((p,i)=>`<div class="card nested"><div class="row"><span style="flex:1">${i+1}. ${esc(p.label)}</span><span class="dist">${p.distance.toFixed(3)}</span></div></div>`).join('')||'<div class="note">none</div>';
     const changed=r.top_changed;
-    area.innerHTML=`<div class="banner" style="margin-top:16px"><b>Counterfactual replay.</b> ${r.verdict}
-      ${r.newly_ranked&&r.newly_ranked.length?`<br><span class="${changed?'err':'agree'}">New since the decision: ${r.newly_ranked.map(p=>p.label).join(', ')}</span>`:''}</div>
-      <div style="display:flex;gap:16px;margin-top:12px">
+    area.innerHTML=`<div class="banner" style="margin-top:16px"><b>Counterfactual replay.</b> ${esc(r.verdict)}
+      ${r.newly_ranked&&r.newly_ranked.length?`<br><span class="${changed?'err':'agree'}">New since the decision: ${r.newly_ranked.map(p=>esc(p.label)).join(', ')}</span>`:''}</div>
+      <div class="cmp-cols">
         <div style="flex:1"><div class="note" style="text-transform:uppercase;font-size:11px;color:var(--ink);font-weight:600">Recalled at decision (AOST)</div>${list(r.then)}</div>
         <div style="flex:1"><div class="note" style="text-transform:uppercase;font-size:11px;color:var(--ink);font-weight:600">Recalled today</div>${list(r.now)}</div>
       </div>`;
-  }catch(e){ area.innerHTML=`<div class="note err">${e.message}</div>`; }
+  }catch(e){ area.innerHTML=`<div class="note err">${esc(e.message)}</div>`; }
 }
 
 /* ================= AUDIT ================= */
@@ -477,29 +549,29 @@ async function renderAudit(root){
       <div class="card">
         <h3>Time-travel recall</h3>
         <div class="note" style="margin-bottom:10px">Ask what the agent's memory returns for a query. Toggle a past snapshot to prove recall excludes anything learned after that instant.</div>
-        <textarea id="recallQ" rows="2" placeholder="e.g. transaction just under the reporting threshold"></textarea>
+        <textarea id="recallQ" rows="2" aria-label="Recall query" placeholder="e.g. transaction just under the reporting threshold"></textarea>
         <div class="row" style="margin:8px 0;">
           <label class="note"><input type="checkbox" id="useAost" style="width:auto;"/> as of snapshot</label>
           <button style="margin-left:auto;" onclick="doRecall()">Recall</button>
         </div>
-        <input id="aostHlc" placeholder="HLC timestamp" style="font-size:12px;margin-bottom:10px;display:none;"/>
+        <input id="aostHlc" aria-label="HLC snapshot timestamp" placeholder="HLC timestamp" style="font-size:12px;margin-bottom:10px;display:none;"/>
         <div id="recallOut"></div>
       </div>
       <div class="card">
         <h3>Decision ledger</h3>
         <div class="note" style="margin-bottom:10px">Every decision, immutable, linked to the typology it recalled and the snapshot it replays against. Click to inspect in the console.</div>
-        <table><thead><tr><th>Alert</th><th>Action</th><th>Conf</th><th>Top typology</th><th>When</th></tr></thead><tbody>
-        ${decs.map(d=>`<tr class="click" onclick="openFromOverview('${d.case_id}')">
-          <td>${d.description.slice(0,42)}${d.description.length>42?'…':''}</td>
-          <td>${badge(d.action)}</td><td>${d.confidence!=null?d.confidence:''}</td>
-          <td class="note">${d.top_typology||'—'}</td><td class="note">${shortTime(d.decided_at)}</td></tr>`).join('')}
-        </tbody></table>
+        <div class="tablewrap"><table><thead><tr><th>Alert</th><th>Action</th><th>Conf</th><th>Top typology</th><th>When</th></tr></thead><tbody>
+        ${decs.map(d=>`<tr class="click" onclick="openFromOverview('${jsAttr(d.case_id)}')">
+          <td>${esc(d.description.slice(0,42))}${d.description.length>42?'…':''}</td>
+          <td>${badge(d.action)}</td><td>${d.confidence!=null?esc(d.confidence):''}</td>
+          <td class="note">${esc(d.top_typology||'—')}</td><td class="note">${esc(shortTime(d.decided_at))}</td></tr>`).join('')}
+        </tbody></table></div>
       </div>
     </div>
     <div class="card">
       <h3>Concurrency proof</h3>
       <div class="note" style="margin-bottom:10px">Fire many agents at one fresh case at once. SERIALIZABLE isolation guarantees exactly one wins.</div>
-      <div class="row"><input id="raceN" value="12" style="width:80px;"/><button onclick="raceClaim()">Race agents</button></div>
+      <div class="row"><input id="raceN" value="12" aria-label="Number of racing agents" style="width:80px;"/><button onclick="raceClaim()">Race agents</button></div>
       <div id="raceOut" style="margin-top:10px;"></div>
     </div>
     <div class="card">
@@ -519,13 +591,13 @@ async function doRecall(){
   const out=document.getElementById('recallOut'); out.innerHTML='<div class="note">recalling…</div>';
   try{
     const r=await j('/api/recall',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query,k:5,as_of_hlc})});
-    out.innerHTML=`<div class="note flash">${as_of_hlc?('AS OF '+as_of_hlc):'live (now)'}</div>
+    out.innerHTML=`<div class="note flash">${as_of_hlc?('AS OF '+esc(as_of_hlc)):'live (now)'}</div>
       ${sqlBlock('Memory recall',r.sql&&r.sql.memories)}
       <div style="margin:8px 0"><b class="note">Typologies</b></div>
-      ${r.patterns.map(p=>`<div class="pill">${p.label} <span class="dist">${p.distance.toFixed(3)}</span></div>`).join('')}
+      ${r.patterns.map(p=>`<div class="pill">${esc(p.label)} <span class="dist">${p.distance.toFixed(3)}</span></div>`).join('')}
       <div style="margin:12px 0 6px"><b class="note">Recalled memories (${r.memories.length})</b></div>
-      ${r.memories.map(m=>`<div class="card nested"><div class="note" style="text-transform:uppercase;font-size:11px">${m.kind} · ${m.distance.toFixed(3)}</div><div style="font-size:13px;margin-top:3px">${m.content.slice(0,140)}</div></div>`).join('')||'<div class="note">no memories at this timestamp</div>'}`;
-  }catch(e){ out.innerHTML=`<div class="note err">${e.message}</div>`; }
+      ${r.memories.map(m=>`<div class="card nested"><div class="note" style="text-transform:uppercase;font-size:11px">${esc(m.kind)} · ${m.distance.toFixed(3)}</div><div style="font-size:13px;margin-top:3px">${esc(m.content.slice(0,140))}</div></div>`).join('')||'<div class="note">no memories at this timestamp</div>'}`;
+  }catch(e){ out.innerHTML=`<div class="note err">${esc(e.message)}</div>`; }
 }
 async function raceOnce(n){
   const {case_id}=await j('/api/cases',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({description:'Concurrency probe '+new Date().toISOString(),amount:1})});
@@ -540,7 +612,7 @@ async function raceClaim(){
     out.innerHTML=`<div class="banner">${n} agents raced.<br><span class="win">${r.winners} winner</span> · <span class="lose">${r.losers} correctly skipped</span><br>
       ${r.winners===1?'<span class="win">✓ exactly one claim — no duplicate report</span>':'<span class="err">✗ unexpected</span>'}</div>`;
     await getStats();
-  }catch(e){ out.innerHTML=`<div class="note err">${e.message}</div>`; }
+  }catch(e){ out.innerHTML=`<div class="note err">${esc(e.message)}</div>`; }
 }
 
 /* ================= TYPOLOGIES ================= */
@@ -554,10 +626,10 @@ async function renderTypologies(root){
         <div class="note" style="margin-bottom:10px">Adds a new landmark to institutional memory. Add one that matches an
           already-decided case, then run <b>Counterfactual replay</b> on that case to see how a typology learned
           <i>after</i> the fact would change what the agent recalls.</div>
-        <input id="patLabel" placeholder="label, e.g. Structured wires to new offshore payee" style="margin-bottom:8px"/>
-        <textarea id="patDesc" rows="2" placeholder="description the agent recalls against" style="margin-bottom:8px"></textarea>
+        <input id="patLabel" aria-label="Typology label" placeholder="label, e.g. Structured wires to new offshore payee" style="margin-bottom:8px"/>
+        <textarea id="patDesc" rows="2" aria-label="Typology description" placeholder="description the agent recalls against" style="margin-bottom:8px"></textarea>
         <div class="row">
-          <select id="patSev" style="width:auto;background:var(--canvas);border:1px solid transparent;border-radius:18px;padding:9px 12px;">
+          <select id="patSev" aria-label="Typology severity" style="width:auto;background:var(--canvas);border:1px solid transparent;border-radius:18px;padding:9px 12px;">
             <option value="high">high</option><option value="medium">medium</option><option value="low">low</option>
           </select>
           <button class="primary" style="margin-left:auto" onclick="addTypology()">Add typology</button>
@@ -581,7 +653,7 @@ async function addTypology(){
     await j('/api/patterns',{method:'POST',headers:{'content-type':'application/json'},
       body:JSON.stringify({label,description,severity})});
     await getStats(); toast('Typology added — try a counterfactual replay now'); route();
-  }catch(e){ out.innerHTML=`<span class="err">${e.message}</span>`; }
+  }catch(e){ out.innerHTML=`<span class="err">${esc(e.message)}</span>`; }
 }
 
 const RENDER = { overview:renderOverview, console:renderConsole, audit:renderAudit, typologies:renderTypologies, vectormap:renderVectorMap, feed:renderFeed, swarm:renderSwarm };
@@ -610,7 +682,7 @@ async function renderSwarm(root){
         claims its case in a serializable transaction and triages independently — CockroachDB keeps
         the shared memory consistent under concurrency, and no case is ever double-processed.</div>
       <div class="row" style="margin-top:14px">
-        <label class="note">alerts <input id="swN" value="8" style="width:70px"></label>
+        <label class="note">alerts <input id="swN" value="8" aria-label="Number of swarm alerts" style="width:70px"></label>
         <button class="primary" id="swBtn" onclick="swarmRun()">Launch swarm</button>
         <span id="swTally" class="note" style="margin-left:auto"></span>
       </div>
@@ -660,8 +732,8 @@ async function verifyIntegrity(){
   try{
     const r=await j('/api/integrity');
     out.innerHTML=`<div class="banner">${r.ok?'<span class="win">✓ intact</span>':'<span class="err">✗ chain broken</span>'} —
-      verified ${r.rows_verified} rows across ${r.cases_checked} cases.<br><span class="note">${r.algorithm||''}</span></div>`;
-  }catch(e){ out.innerHTML=`<div class="note err">${e.message}</div>`; }
+      verified ${r.rows_verified} rows across ${r.cases_checked} cases.<br><span class="note">${esc(r.algorithm||'')}</span></div>`;
+  }catch(e){ out.innerHTML=`<div class="note err">${esc(e.message)}</div>`; }
 }
 
 /* ================= VECTOR MAP ================= */
@@ -678,14 +750,14 @@ async function renderVectorMap(root){
   const nodes=pts.map(p=>{
     const cx=sx(p.x).toFixed(1),cy=sy(p.y).toFixed(1);
     if(p.type==='pattern')
-      return `<g><circle class="pat" cx="${cx}" cy="${cy}" r="6"><title>${esc(p.label)} [${p.severity}]</title></circle>`
+      return `<g><circle class="pat" cx="${cx}" cy="${cy}" r="6"><title>${esc(p.label)} [${esc(p.severity)}]</title></circle>`
         +`<text class="lbl" x="${(+cx+9)}" y="${(+cy+3)}">${esc((p.label||'').slice(0,22))}</text></g>`;
     const fill=KMAP[p.kind]||'#737373';
     return `<circle class="mem" cx="${cx}" cy="${cy}" r="4" style="fill:${fill}"><title>${esc(p.kind)}: ${esc(p.label)}</title></circle>`;
   }).join('');
   root.innerHTML=`
     <div class="card"><h3>Semantic memory map</h3>
-      <div class="note">${data.note} Typologies (red) are the fixed landmarks; memory rows cluster around the typologies they resemble. Nearness here is the same <code>embedding &lt;-&gt;</code> distance the agent recalls by.</div>
+      <div class="note">${esc(data.note)} Typologies (red) are the fixed landmarks; memory rows cluster around the typologies they resemble. Nearness here is the same <code>embedding &lt;-&gt;</code> distance the agent recalls by.</div>
       <div class="vmwrap" style="margin-top:14px">
         <svg class="vmsvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="2D PCA projection of typology and memory embeddings">${nodes}</svg>
       </div>
@@ -699,36 +771,102 @@ async function renderVectorMap(root){
 }
 
 /* ================= LIVE AUDIT FEED (CDC / SSE) ================= */
+// Tear down any feed transport (SSE stream, poll timer, fallback timer). Called on every route change.
+function stopFeed(){
+  if(window._sse){ try{ window._sse.close(); }catch(e){} window._sse=null; }
+  if(window._feedPoll){ clearInterval(window._feedPoll); window._feedPoll=null; }
+  if(window._feedTimeout){ clearTimeout(window._feedTimeout); window._feedTimeout=null; }
+}
+
 async function renderFeed(root){
   root.innerHTML=`
-    <div class="card"><h3><span class="livedot"></span>Live audit feed</h3>
-      <div class="note">Every decision streams here the instant it commits, over Server-Sent Events backed by an
-        incremental scan of the append-only <code>decisions</code> table (or a CockroachDB core changefeed when enabled).
-        Open the Agent swarm in another tab and watch rulings land in real time.</div>
+    <div class="card"><h3><span class="livedot"></span>Live audit feed
+      <span id="feedTransport" class="note" style="margin-left:10px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;font-weight:500">connecting…</span></h3>
+      <div class="note">Every committed decision appears here from an incremental scan of the append-only
+        <code>decisions</code> table. Local Uvicorn delivers Server-Sent Events end to end. Behind a buffering
+        proxy like Lambda/Mangum, the feed automatically falls back to polling <code>/api/decisions</code>,
+        so rulings still appear within seconds. Open the Agent swarm in another tab and watch them land.</div>
       <div id="feedList" style="margin-top:14px"><div class="note">connecting to the stream…</div></div>
     </div>`;
   const list=document.getElementById('feedList');
+  const transport=document.getElementById('feedTransport');
+  const seen=new Set();
   let count=0;
-  const es=new EventSource(API+'/api/stream/decisions');
-  window._sse=es;
-  es.addEventListener('ready',()=>{ if(count===0) list.innerHTML='<div class="note">stream open · waiting for the next committed decision…</div>'; });
-  es.addEventListener('decision',ev=>{
-    let d; try{ d=JSON.parse(ev.data); }catch(e){ return; }
+
+  const addRow=(d,flash)=>{
+    const key=d.decision_id||((d.case_id||'')+'|'+(d.snapshot_hlc||''));
+    if(seen.has(key)) return false;
+    seen.add(key);
     if(count===0) list.innerHTML='';
     count++;
     const row=document.createElement('div');
-    row.className='feedrow flash';
-    row.innerHTML=`${badge(d.action)}<div style="flex:1">${esc((d.description||'').slice(0,80))}</div>`
-      +`<span class="when">hlc ${String(d.snapshot_hlc).slice(0,10)}… · ${shortTime(d.decided_at)}</span>`;
+    row.className='feedrow'+(flash?' flash':'');
+    row.innerHTML=badge(d.action);           // whitelisted, safe markup
+    const desc=document.createElement('div');
+    desc.style.flex='1';
+    desc.textContent=(d.description||'').slice(0,80);   // untrusted -> textContent
+    const when=document.createElement('span');
+    when.className='when';
+    when.textContent='hlc '+String(d.snapshot_hlc||'').slice(0,10)+'… · '+shortTime(d.decided_at);
+    row.appendChild(desc); row.appendChild(when);
     list.prepend(row);
-  });
-  es.addEventListener('error',()=>{ /* browser auto-reconnects */ });
+    return true;
+  };
+
+  const poll=async()=>{
+    try{
+      const decs=await j('/api/decisions?limit=25');
+      // response is newest-first; insert oldest-first so newest ends up on top
+      for(let i=decs.length-1;i>=0;i--){ addRow(decs[i], false); }
+    }catch(e){}
+  };
+
+  const startPolling=(reason)=>{
+    if(window._sse){ try{ window._sse.close(); }catch(e){} window._sse=null; }
+    if(window._feedTimeout){ clearTimeout(window._feedTimeout); window._feedTimeout=null; }
+    if(window._feedPoll) return;             // already polling
+    transport.textContent='● polling /api/decisions';
+    if(reason) transport.title=reason;
+    if(count===0) list.innerHTML='<div class="note">polling the decisions ledger every few seconds…</div>';
+    poll();
+    window._feedPoll=setInterval(poll, 4000);
+  };
+
+  try{
+    const es=new EventSource(API+'/api/stream/decisions');
+    window._sse=es;
+    let gotData=false;
+    es.addEventListener('ready',()=>{
+      // A delivered 'ready' proves the stream is not buffered; trust SSE and cancel the fallback.
+      if(window._feedTimeout){ clearTimeout(window._feedTimeout); window._feedTimeout=null; }
+      transport.textContent='● streaming (SSE)';
+      if(count===0 && !window._feedPoll) list.innerHTML='<div class="note">stream open · waiting for the next committed decision…</div>';
+    });
+    es.addEventListener('decision',ev=>{
+      gotData=true;
+      if(window._feedTimeout){ clearTimeout(window._feedTimeout); window._feedTimeout=null; }
+      if(window._feedPoll){ clearInterval(window._feedPoll); window._feedPoll=null; }  // SSE works, stop polling
+      transport.textContent='● streaming (SSE)';
+      let d; try{ d=JSON.parse(ev.data); }catch(e){ return; }
+      addRow(d, true);
+    });
+    es.addEventListener('error',()=>{
+      // Never delivered anything (likely a buffering proxy) -> fall back to polling.
+      if(!gotData && !window._feedPoll) startPolling('EventSource error / buffered proxy');
+    });
+    // If nothing arrives within the window, the response is being buffered (Lambda/Mangum): poll instead.
+    window._feedTimeout=setTimeout(()=>{
+      if(!gotData && !window._feedPoll) startPolling('no SSE data within timeout (buffered Lambda/Mangum)');
+    }, 6000);
+  }catch(e){
+    startPolling('EventSource unavailable');
+  }
 }
 
 /* ---- guided demo (scripted walkthrough, de-risks the live demo) ---- */
 async function guidedDemo(){
   const btn=document.getElementById('demoBtn'); if(btn.disabled) return;
-  btn.disabled=true; const orig=btn.textContent; btn.textContent='Demo running…';
+  btn.disabled=true; window._demoRunning=true; const orig=btn.textContent; btn.textContent='Demo running…';
   const step=async (msg,fn,wait=2600)=>{ toast(msg); try{await fn();}catch(e){} await new Promise(r=>setTimeout(r,wait)); };
   try{
     await step('1/6 · Overview: one CockroachDB store behind it all', async()=>{ location.hash='overview'; });
@@ -739,7 +877,7 @@ async function guidedDemo(){
     await step('6/6 · Live audit feed streams every commit', async()=>{ location.hash='feed'; }, 2600);
     toast('Guided demo complete');
   }catch(e){ toast('Demo step failed: '+e.message); }
-  btn.disabled=false; btn.textContent=orig;
+  btn.disabled=false; window._demoRunning=false; btn.textContent=orig;
 }
 
 /* ---- command palette (semantic search over the ledger) ---- */
@@ -752,8 +890,8 @@ function paletteSearch(q){ clearTimeout(palTimer); if(!q.trim()){ palResults=[];
   palTimer=setTimeout(async()=>{
     try{ const r=await j('/api/recall',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query:q,k:8})});
       const seen=new Set(); palResults=r.memories.filter(m=>m.case_id&&!seen.has(m.case_id)&&seen.add(m.case_id));
-      document.getElementById('presults').innerHTML = palResults.map((m,idx)=>`<div class="presult ${idx===0?'active':''}" onclick="paletteOpen('${m.case_id}')">
-        <div class="k">${m.kind} · ${m.distance.toFixed(3)}</div><div>${m.content.slice(0,92)}</div></div>`).join('') || '<div class="phint">No matches.</div>';
+      document.getElementById('presults').innerHTML = palResults.map((m,idx)=>`<div class="presult ${idx===0?'active':''}" onclick="paletteOpen('${jsAttr(m.case_id)}')">
+        <div class="k">${esc(m.kind)} · ${m.distance.toFixed(3)}</div><div>${esc(m.content.slice(0,92))}</div></div>`).join('') || '<div class="phint">No matches.</div>';
     }catch(e){}
   },220);
 }
@@ -765,7 +903,7 @@ async function loadHealth(){ const el=document.getElementById('status'); if(!el)
   try{ const h=await j('/api/health');
     const br=h.bedrock||{}; const bad=(br.reachable===false)?' bad':'';
     const brLbl = br.reachable===false?' · bedrock down':(br.reachable?' · bedrock ok':'');
-    el.innerHTML=`<span class="dot${bad}"></span> ${h.cluster_region} · ${h.db_latency_ms} ms · ${h.model.split('.').pop()}${brLbl}`;
+    el.innerHTML=`<span class="dot${bad}"></span> ${esc(h.cluster_region)} · ${esc(h.db_latency_ms)} ms · ${esc(String(h.model).split('.').pop())}${esc(brLbl)}`;
   }catch(e){ el.innerHTML='<span class="dot bad"></span> offline'; } }
 
 /* ---- keyboard ---- */
@@ -779,7 +917,17 @@ document.addEventListener('keydown',e=>{
 route();
 warmPath();
 loadHealth(); setInterval(loadHealth, 15000);
-setInterval(async()=>{ try{ await getStats(); if((location.hash.replace('#','')||'overview')==='overview') route(); }catch(e){} }, 15000);
+setInterval(async()=>{
+  try{
+    if(window._demoRunning) return;                                   // don't yank the view mid-demo
+    const pal=document.getElementById('palette');
+    if(pal && pal.classList.contains('show')) return;                 // palette open
+    const ae=document.activeElement;
+    if(ae && (ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.tagName==='SELECT')) return; // user typing
+    await getStats();
+    if((location.hash.replace('#','')||'overview')==='overview') route();
+  }catch(e){}
+}, 15000);
 </script>
 </body>
 </html>

@@ -50,10 +50,13 @@ Built on top of the ledger, each visible in the product console:
   semantically similar cases and cites them, so repeated patterns get consistent treatment.
   The precedents are written into the append-only ledger and shown on replay
   (`recall_prior_decisions` in `memory.py`).
-- **Tamper-evident ledger.** Each memory row carries a hash chain,
-  `sha256(prev_hash | memory_id | kind | content)`, chained per case. A single "Verify
-  integrity" call proves no row was altered, reordered, or deleted (`verify_integrity`,
-  `/api/integrity`).
+- **Tamper-evident ledger.** Each memory row carries a per-case hash chain. New rows use v2,
+  `sha256(prev_hash | memory_id | case_id | agent_id | kind | content | embedding | meta)`,
+  so the recalled vector and metadata are bound too, not just the text. A single "Verify
+  integrity" call walks each chain and proves no row was altered, reordered, or deleted, and
+  reports the count verified under v2, under legacy v1 (which protects only
+  `memory_id | kind | content`), and any pre-chain rows that predate hashing
+  (`verify_integrity`, `/api/integrity`).
 - **Counterfactual replay.** Compares the typologies recalled at the decision snapshot
   (`AS OF SYSTEM TIME`) against today's, and reports whether a newly-added typology would
   change the outcome, without mutating any history (`/api/cases/{id}/counterfactual`). Add a
@@ -62,9 +65,11 @@ Built on top of the ledger, each visible in the product console:
 - **Semantic memory map.** Server-side PCA over the `VECTOR(256)` embeddings projects
   typologies and memory rows to 2D so you can see the clusters the agent recalls by
   (`/api/vectormap`).
-- **Live audit feed.** Committed decisions stream to an auditor in real time over SSE,
-  backed by an incremental scan of the append-only `decisions` table (or a CockroachDB core
-  changefeed when `USE_CHANGEFEED=1`). See `/api/stream/decisions`.
+- **Live audit feed.** Committed decisions stream to an auditor from an incremental scan of
+  the append-only `decisions` table (`/api/stream/decisions`). Under local Uvicorn the
+  transport is Server-Sent Events end to end; on AWS Lambda via Mangum the response is
+  buffered, so the console detects that and falls back to near-real-time polling of
+  `/api/decisions`. Either way the auditor sees new commits within seconds.
 - **Query transparency.** A toggle reveals the exact CockroachDB SQL (the `embedding <->`
   recall and the `AS OF SYSTEM TIME` replay) behind each panel.
 
@@ -84,18 +89,21 @@ Built on top of the ledger, each visible in the product console:
   before a decision fails. The console warms the DB pool and model path on load
   (`POST /api/warm`) to hide cold-start latency during a live demo.
 
-## CockroachDB tools used (2 of the required tools)
+## CockroachDB tools used (the 2 required tools)
 
-- **Distributed Vector Indexing.** `known_patterns.embedding` and `agent_memory.embedding`
-  are `VECTOR(256)` columns with vector indexes. The agent recalls typologies and prior
-  memories with `embedding <-> $query` similarity search (`src/fraud_blackbox/memory.py`).
-  The same operator works under `AS OF SYSTEM TIME`, which is what makes faithful replay of
-  "what did it recall then" possible (proven in `poc/vector_time_travel.py`).
-- **Cloud Managed MCP Server.** A compliance auditor connects Claude Code / Cursor / VS Code
-  to `https://cockroachlabs.cloud/mcp` (read-only by default) and queries the same
+The two required CockroachDB tools for this hackathon are used as follows:
+
+- **Tool 1 — Distributed Vector Indexing.** `known_patterns.embedding` and
+  `agent_memory.embedding` are `VECTOR(256)` columns with vector indexes. The agent recalls
+  typologies and prior memories with `embedding <-> $query` similarity search
+  (`src/fraud_blackbox/memory.py`). The same operator works under `AS OF SYSTEM TIME`, which
+  is what makes faithful replay of "what did it recall then" possible (proven in
+  `poc/vector_time_travel.py`).
+- **Tool 2 — Cloud Managed MCP Server.** A compliance auditor connects Claude Code / Cursor
+  / VS Code to `https://cockroachlabs.cloud/mcp` (read-only by default) and queries the same
   `agent_memory` and `decisions` tables in natural language. The agent *writes* the ledger;
   the auditor *reads* it back through MCP. Config and auditor prompts: [`mcp/README.md`](mcp/README.md),
-  [`.cursor/mcp.json`](.cursor/mcp.json).
+  [`.cursor/mcp.json.example`](.cursor/mcp.json.example).
 
 ## AWS services used
 
@@ -112,7 +120,7 @@ Built on top of the ledger, each visible in the product console:
 ```mermaid
 flowchart LR
   subgraph AWS
-    UI[Dashboard] -->|REST + SSE| API[FastAPI on Lambda]
+    UI[Dashboard] -->|REST + live feed| API[FastAPI on Lambda]
     API -->|Converse: Nova Pro| BR[Amazon Bedrock]
     API -->|Titan embeddings| BR
   end
@@ -126,8 +134,8 @@ flowchart LR
   API -->|write / recall / replay / integrity / PCA| MEM
   API -->|recall / counterfactual| PAT
   API -->|record / replay| DEC
-  DEC -->|changefeed / incremental scan| API
-  API -->|SSE live audit feed| UI
+  DEC -->|incremental scan| API
+  API -->|live audit feed: SSE local / polling on Lambda| UI
   Auditor[Auditor: Claude/Cursor] -->|MCP select_query| MEM
   Auditor -->|MCP AS OF SYSTEM TIME| DEC
 ```
@@ -137,7 +145,9 @@ flowchart LR
 Each is a runnable script that executes against the real cluster and Bedrock.
 
 - **Time-travel replay** (`poc/vector_time_travel.py`): vector similarity search combined
-  with `AS OF SYSTEM TIME` returns only the memory that existed at the snapshot, so recall is
+  with `AS OF SYSTEM TIME` returns only the memory that existed at the snapshot. Replay
+  checks the two reconstructions for ordered, element-wise content equality (memory_id,
+  kind, content, ts at each position), not just matching row counts, so recall is
   reconstructed faithfully.
 - **Serializable concurrency** (`scripts/smoke.py`): 12 agents race for one case; exactly one
   wins, so no duplicate report is filed.
@@ -147,7 +157,7 @@ Each is a runnable script that executes against the real cluster and Bedrock.
 
 ## Run locally
 
-Prerequisites: Python 3.12+, [uv](https://docs.astral.sh/uv/), a CockroachDB Cloud cluster,
+Prerequisites: Python 3.13+, [uv](https://docs.astral.sh/uv/), a CockroachDB Cloud cluster,
 and AWS credentials with Bedrock access (Nova + Titan).
 
 ```bash
@@ -202,12 +212,20 @@ mcp/README.md                auditor read-path via the Cloud Managed MCP Server
 
 This is a hackathon demo. Two deliberate simplifications you would change for production:
 
-- The Lambda **Function URL is public and unauthenticated** so judges can reach it. Put it
-  behind authentication (IAM, Cognito, or API Gateway with an authorizer) for real use.
+- The Lambda **Function URL is public and unauthenticated** so judges can reach it with no
+  setup. Anyone with the URL can trigger triage (which calls Bedrock and writes to the
+  ledger), so the deploy script requests reserved concurrency (`RESERVED_CONCURRENCY`, default
+  5) when the account quota leaves AWS's required 10 unreserved executions. On small accounts
+  with a total quota of 10, that account-wide quota is already the fan-out ceiling and the
+  script skips the illegal reservation. The API also applies a best-effort per-IP rate limit.
+  For real use put it behind authentication (IAM, Cognito, or API Gateway with an authorizer).
 - The database URL, including its password, is stored as a **Lambda environment variable**.
   Use AWS Secrets Manager and a KMS key instead.
 
-The MCP auditor path is read-only by default, the AOST timestamp is validated before it is
-used in a query, and the agent's decision output is constrained by a tool schema. The public
-API also validates and bounds all input, sets standard security headers (CSP, HSTS, nosniff,
-frame options), and applies a best-effort per-IP rate limit.
+CORS defaults to same-origin (the console is served from the same Function URL); set
+`CORS_ALLOW_ORIGINS` to a comma-separated allowlist only if you host the dashboard
+elsewhere. The rate limit is tunable via `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW`. The MCP
+auditor path is read-only by default, the AOST timestamp is validated before it is used in a
+query, and the agent's decision output is constrained by a tool schema. The public API also
+validates and bounds all input and sets standard security headers (CSP, HSTS, nosniff, frame
+options).
