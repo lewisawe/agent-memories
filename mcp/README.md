@@ -16,18 +16,39 @@ auditor  --reads via MCP (select_query)-->  same ledger, replayable at any times
 
 ## Why this matters
 
-The managed MCP server is **read-only by default** with full audit logging, so an auditor
-can interrogate live agent memory without any risk of mutating it. That is exactly the
-posture you want for financial-crime review: inspect, never alter.
+The managed MCP server exposes read tools (`select_query`, `list_tables`, `get_table_schema`,
+`explain_query`, `show_statement`, `show_running_queries`) and also write tools
+(`create_database`, `create_table`, `insert_rows`). Access is **not** read-only by default: with
+an API key it is determined by the role assigned to the service account, and with OAuth by the
+read and/or write scopes you approve in the **Authorize MCP Access** dialog.
+
+For an auditor you want inspect-never-alter, so pin it down one of two ways:
+
+- **OAuth (preferred):** approve only the read scope when authorizing the connection.
+- **API key:** disable the write tools in the client config. This repo's Kiro CLI setup sets
+  `"disabledTools": ["create_database", "create_table", "insert_rows"]`, leaving only read tools
+  reachable.
+
+The server also enforces one statement per call, a 16,384-character statement limit, a 20-second
+query timeout, 10 KiB responses, a default `LIMIT` of 25 rows on unbounded `SELECT`s, and blocks
+`crdb_internal`, `pg_catalog`, `information_schema`, `pg_extension`, and `system`. Combined with
+the above, an auditor cannot alter or overload the system of record.
+
+## Required role
+
+The service account (or your Cloud user, for OAuth) needs **Cluster Operator** or **Cluster Admin**
+on the cluster. **Cluster Developer is not sufficient**: it permits viewing cluster details, so
+`get_cluster` succeeds, while `list_databases`, `list_tables`, and `select_query` all fail with
+`unauthorized`. Assign the role at cluster scope on the Cloud Console **Access Management** page.
 
 ## Setup (one time)
 
-1. In the CockroachDB Cloud Console, create a **service account** and an **API key**, and
-   grant it a read role on this cluster. Copy the secret key.
+1. In the CockroachDB Cloud Console, create a **service account** and an **API key**, and grant it
+   **Cluster Operator** (or Cluster Admin) on this cluster. Copy the secret key.
 2. Find your **Cluster ID** in the console URL:
    `https://cockroachlabs.cloud/cluster/{YOUR_CLUSTER_ID}/overview`.
-3. Fill the placeholders in [`.cursor/mcp.json`](../.cursor/mcp.json) (or use the Claude Code
-   command below). Restart your tool and authenticate.
+3. Copy [`.cursor/mcp.json.example`](../.cursor/mcp.json.example) to `.cursor/mcp.json` and fill the
+   placeholders (or use the Claude Code command below). Restart your tool and authenticate.
 
 Claude Code, scoped to this single cluster:
 
@@ -66,5 +87,6 @@ Paste these into any MCP-connected assistant after connecting.
   > Join `decisions.recalled_ids` against `known_patterns` and tell me which typologies
   > appear most often in escalated cases.
 
-Because the server enforces read-only tools, single-statement calls, row limits, and a
-20-second timeout, an auditor cannot accidentally alter or overload the system of record.
+With write tools disabled in the client (or only the read scope approved under OAuth), plus the
+server's single-statement calls, row limits, and 20-second timeout, an auditor cannot alter or
+overload the system of record.

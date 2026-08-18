@@ -100,9 +100,13 @@ The two required CockroachDB tools for this hackathon are used as follows:
   is what makes faithful replay of "what did it recall then" possible (proven in
   `poc/vector_time_travel.py`).
 - **Tool 2 — Cloud Managed MCP Server.** A compliance auditor connects Claude Code / Cursor
-  / VS Code to `https://cockroachlabs.cloud/mcp` (read-only by default) and queries the same
+  / VS Code / Kiro CLI to `https://cockroachlabs.cloud/mcp` and queries the same
   `agent_memory` and `decisions` tables in natural language. The agent *writes* the ledger;
-  the auditor *reads* it back through MCP. Config and auditor prompts: [`mcp/README.md`](mcp/README.md),
+  the auditor *reads* it back through MCP. The server offers write tools too, so the auditor
+  connection is constrained to reads by approving only the OAuth read scope, or by disabling
+  `create_database` / `create_table` / `insert_rows` in the client config. The service account
+  needs Cluster Operator or Cluster Admin; Cluster Developer cannot run queries. Config and
+  auditor prompts: [`mcp/README.md`](mcp/README.md),
   [`.cursor/mcp.json.example`](.cursor/mcp.json.example).
 
 ## AWS services used
@@ -225,7 +229,8 @@ This is a hackathon demo. Two deliberate simplifications you would change for pr
 CORS defaults to same-origin (the console is served from the same Function URL); set
 `CORS_ALLOW_ORIGINS` to a comma-separated allowlist only if you host the dashboard
 elsewhere. The rate limit is tunable via `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW`. The MCP
-auditor path is read-only by default, the AOST timestamp is validated before it is used in a
+auditor path is constrained to reads by client-side tool restrictions or an OAuth read scope
+(see [`mcp/README.md`](mcp/README.md)), the AOST timestamp is validated before it is used in a
 query, and the agent's decision output is constrained by a tool schema. The public API also
 validates and bounds all input and sets standard security headers (CSP, HSTS, nosniff, frame
 options).

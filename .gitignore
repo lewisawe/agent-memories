@@ -19,6 +19,8 @@ wheels/
 DEMO.md
 PROGRESS.md
 DESIGN.MD
+PROJECT_DETAILS.MD
+additionalInfo.md
 
 # Logs, OS, editor cruft
 *.log

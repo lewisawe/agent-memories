@@ -145,7 +145,7 @@
     <div class="card"><h3>Agent swarm</h3><p>Launch a fleet of agents against a batch of fresh alerts at once and watch concurrent memory stay consistent on a live board, no double-processing.</p></div>
     <div class="card"><h3>Durable memory</h3><p>An agent can crash mid-task; its partial memory survives and a second agent resumes to exactly one decision.</p></div>
     <div class="card"><h3>Distributed vector recall</h3><p>Typologies and prior cases are <code>VECTOR(256)</code> columns with vector indexes, recalled by similarity during triage.</p></div>
-    <div class="card"><h3>MCP audit path</h3><p>A compliance auditor queries the same ledger in natural language through the CockroachDB Cloud Managed MCP Server, read-only.</p></div>
+    <div class="card"><h3>MCP audit path</h3><p>A compliance auditor queries the same ledger in natural language through the CockroachDB Cloud Managed MCP Server, with write tools disabled so it can inspect but never alter.</p></div>
     <div class="card"><h3>SAR draft export</h3><p>Turn a flagged decision into a downloadable Suspicious Activity Report with its full memory trail and replay snapshot.</p></div>
   </div>
 </div></section>
@@ -157,7 +157,7 @@
     <div class="card">
       <div class="row" style="margin-bottom:8px"><span class="badge">CockroachDB</span></div>
       <div class="kv"><b>Distributed Vector Indexing</b><span>Semantic recall of typologies and prior memories; also under AS OF SYSTEM TIME for faithful replay.</span></div>
-      <div class="kv"><b>Cloud Managed MCP Server</b><span>Read-only auditor access to the ledger in natural language, no proxy to run.</span></div>
+      <div class="kv"><b>Cloud Managed MCP Server</b><span>Auditor reads the ledger in natural language, write tools disabled, no proxy to run.</span></div>
       <div class="kv" style="border:none"><b>Serializable SQL</b><span>Single-winner case claims and an append-only, timestamped ledger.</span></div>
     </div>
     <div class="card">
